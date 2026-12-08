@@ -68,13 +68,14 @@ use crate::{
 	CompilationError, Parser, Validator,
 	ast::{Direction, Event, Expression, Function, Node, Walk},
 	parser::{
-		FailureSite, LoneArgument, NomErrorKind, Operand, PLACEHOLDER_OPERAND,
-		PredicatedKind, Recovery, Repair, Silent, Site, Span, TokenSink,
-		begins_misplaced_clause, begins_operand, begins_verb, canonical_name,
-		is_bare_word_continue, is_bare_word_start, is_token_space, token,
-		unclosed_name_ends
+		Expectation, FailureSite, LoneArgument, NomErrorKind, Operand,
+		PLACEHOLDER_OPERAND, PredicatedKind, Recovery, Repair, Silent, Site,
+		Span, TokenSink, begins_misplaced_clause, begins_operand, begins_verb,
+		canonical_name, is_bare_word_continue, is_bare_word_start,
+		is_token_space, token, unclosed_name_ends
 	},
-	span::SourceSpan
+	span::SourceSpan,
+	text::{Arg, Localizable, Message, Text, Value, catalog, text}
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -420,134 +421,152 @@ pub enum DiagnosticKind
 	}
 }
 
+impl Localizable for DiagnosticKind
+{
+	fn text(&self) -> Text
+	{
+		match self
+		{
+			Self::UnclosedDelimiter { opener, .. } => text!(
+				catalog::KIND_UNCLOSED_DELIMITER,
+				opener = Value::code(opener.to_string())
+			),
+			Self::MissingExpression { opener } => text!(
+				catalog::KIND_MISSING_EXPRESSION,
+				opener = Value::code(opener.to_string())
+			),
+			Self::UnopenedDelimiter { closer } => text!(
+				catalog::UNEXPECTED_TOKEN,
+				token = Value::code(closer.to_string())
+			),
+			Self::MissingRightOperand { operator } => text!(
+				catalog::KIND_MISSING_RIGHT_OPERAND,
+				operator = Value::code(operator.to_string())
+			),
+			Self::MissingLeftOperand { operator } => text!(
+				catalog::KIND_MISSING_LEFT_OPERAND,
+				operator = Value::code(operator.to_string())
+			),
+			Self::BareIdentifier => text!(catalog::KIND_BARE_IDENTIFIER),
+			Self::ReservedName => text!(catalog::KIND_RESERVED_NAME),
+			Self::MissingDiceFaces => text!(catalog::KIND_MISSING_DICE_FACES),
+			Self::DanglingSign => text!(catalog::KIND_DANGLING_SIGN),
+			Self::IncompleteDropClause =>
+			{
+				text!(catalog::KIND_INCOMPLETE_DROP_CLAUSE)
+			},
+			Self::MisplacedDropClause =>
+			{
+				text!(catalog::KIND_MISPLACED_DROP_CLAUSE)
+			},
+			Self::IncompleteKeepClause =>
+			{
+				text!(catalog::KIND_INCOMPLETE_KEEP_CLAUSE)
+			},
+			Self::MisplacedKeepClause =>
+			{
+				text!(catalog::KIND_MISPLACED_KEEP_CLAUSE)
+			},
+			Self::MisplacedRerollClause =>
+			{
+				text!(catalog::KIND_MISPLACED_REROLL_CLAUSE)
+			},
+			Self::MissingRerollPredicate =>
+			{
+				text!(catalog::KIND_MISSING_REROLL_PREDICATE)
+			},
+			Self::MissingRerollThreshold =>
+			{
+				text!(catalog::KIND_MISSING_REROLL_THRESHOLD)
+			},
+			Self::MissingRerollRangeStart =>
+			{
+				text!(catalog::KIND_MISSING_REROLL_RANGE_START)
+			},
+			Self::MissingRerollRangeOperator =>
+			{
+				text!(catalog::KIND_MISSING_REROLL_RANGE_OPERATOR)
+			},
+			Self::MissingRerollRangeEnd =>
+			{
+				text!(catalog::KIND_MISSING_REROLL_RANGE_END)
+			},
+			Self::MisplacedExplodeClause =>
+			{
+				text!(catalog::KIND_MISPLACED_EXPLODE_CLAUSE)
+			},
+			Self::MissingExplodePredicate =>
+			{
+				text!(catalog::KIND_MISSING_EXPLODE_PREDICATE)
+			},
+			Self::MissingExplodeThreshold =>
+			{
+				text!(catalog::KIND_MISSING_EXPLODE_THRESHOLD)
+			},
+			Self::MissingExplodeRangeStart =>
+			{
+				text!(catalog::KIND_MISSING_EXPLODE_RANGE_START)
+			},
+			Self::MissingExplodeRangeOperator =>
+			{
+				text!(catalog::KIND_MISSING_EXPLODE_RANGE_OPERATOR)
+			},
+			Self::MissingExplodeRangeEnd =>
+			{
+				text!(catalog::KIND_MISSING_EXPLODE_RANGE_END)
+			},
+			Self::LoneArgument => text!(catalog::KIND_LONE_ARGUMENT),
+			Self::UngroupedCall => text!(catalog::KIND_UNGROUPED_CALL),
+			Self::IncompleteParameterDefinition =>
+			{
+				text!(catalog::KIND_INCOMPLETE_PARAMETER_DEFINITION)
+			},
+			Self::MissingParameter => text!(catalog::KIND_MISSING_PARAMETER),
+			Self::TrailingInput => text!(catalog::KIND_TRAILING_INPUT),
+			Self::EmptyExpression => text!(catalog::KIND_EMPTY_EXPRESSION),
+			Self::UnexpectedToken => text!(catalog::KIND_UNEXPECTED_TOKEN),
+			Self::UnexpectedEof => text!(catalog::KIND_UNEXPECTED_EOF),
+			Self::MissingRerollTimes | Self::MissingExplodeTimes =>
+			{
+				text!(catalog::KIND_MISSING_TOKEN, token = Value::code("times"))
+			},
+			Self::MissingComma =>
+			{
+				text!(catalog::KIND_MISSING_TOKEN, token = Value::code(","))
+			},
+			Self::TrailingComma =>
+			{
+				text!(catalog::KIND_TRAILING_TOKEN, token = Value::code(","))
+			},
+			Self::UnknownFunction { name } => text!(
+				catalog::KIND_UNKNOWN_FUNCTION,
+				name = Value::code(name.clone())
+			),
+			Self::DuplicateParameter { name } => text!(
+				catalog::KIND_DUPLICATE_PARAMETER,
+				name = Value::code(name.clone())
+			),
+			Self::BindingCollidesWithParameter { name } => text!(
+				catalog::KIND_BINDING_COLLIDES_WITH_PARAMETER,
+				name = Value::code(name.clone())
+			),
+			Self::DuplicateBinding { name } => text!(
+				catalog::KIND_DUPLICATE_BINDING,
+				name = Value::code(name.clone())
+			),
+			Self::UseBeforeBind { name } => text!(
+				catalog::KIND_USE_BEFORE_BIND,
+				name = Value::code(name.clone())
+			)
+		}
+	}
+}
+
 impl Display for DiagnosticKind
 {
 	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result
 	{
-		match self
-		{
-			Self::UnclosedDelimiter { opener, .. } =>
-			{
-				write!(f, "unclosed `{}`", opener)
-			},
-			Self::MissingExpression { opener } =>
-			{
-				write!(f, "missing expression in `{}`", opener)
-			},
-			Self::UnopenedDelimiter { closer } =>
-			{
-				write!(f, "unexpected `{}`", closer)
-			},
-			Self::MissingRightOperand { operator } =>
-			{
-				write!(f, "missing right operand of `{}`", operator)
-			},
-			Self::MissingLeftOperand { operator } =>
-			{
-				write!(f, "missing left operand of `{}`", operator)
-			},
-			Self::BareIdentifier => write!(f, "bare identifier"),
-			Self::ReservedName => write!(f, "reserved name"),
-			Self::MissingDiceFaces => write!(f, "missing dice faces"),
-			Self::DanglingSign => write!(f, "dangling sign"),
-			Self::IncompleteDropClause =>
-			{
-				write!(f, "incomplete drop clause")
-			},
-			Self::MisplacedDropClause => write!(f, "misplaced drop clause"),
-			Self::IncompleteKeepClause =>
-			{
-				write!(f, "incomplete keep clause")
-			},
-			Self::MisplacedKeepClause => write!(f, "misplaced keep clause"),
-			Self::MisplacedRerollClause =>
-			{
-				write!(f, "misplaced reroll clause")
-			},
-			Self::MissingRerollPredicate =>
-			{
-				write!(f, "missing reroll predicate")
-			},
-			Self::MissingRerollThreshold =>
-			{
-				write!(f, "missing reroll threshold")
-			},
-			Self::MissingRerollRangeStart =>
-			{
-				write!(f, "missing reroll range start")
-			},
-			Self::MissingRerollRangeOperator =>
-			{
-				write!(f, "missing reroll range operator")
-			},
-			Self::MissingRerollRangeEnd =>
-			{
-				write!(f, "missing reroll range end")
-			},
-			Self::MissingRerollTimes => write!(f, "missing `times`"),
-			Self::MisplacedExplodeClause =>
-			{
-				write!(f, "misplaced explode clause")
-			},
-			Self::MissingExplodePredicate =>
-			{
-				write!(f, "missing explode predicate")
-			},
-			Self::MissingExplodeThreshold =>
-			{
-				write!(f, "missing explode threshold")
-			},
-			Self::MissingExplodeRangeStart =>
-			{
-				write!(f, "missing explode range start")
-			},
-			Self::MissingExplodeRangeOperator =>
-			{
-				write!(f, "missing explode range operator")
-			},
-			Self::MissingExplodeRangeEnd =>
-			{
-				write!(f, "missing explode range end")
-			},
-			Self::MissingExplodeTimes => write!(f, "missing `times`"),
-			Self::UnknownFunction { name } =>
-			{
-				write!(f, "unknown function `{}`", name)
-			},
-			Self::LoneArgument => write!(f, "lone argument"),
-			Self::MissingComma => write!(f, "missing `,`"),
-			Self::TrailingComma => write!(f, "trailing `,`"),
-			Self::UngroupedCall => write!(f, "ungrouped call"),
-			Self::IncompleteParameterDefinition =>
-			{
-				write!(f, "incomplete parameter definition")
-			},
-			Self::MissingParameter => write!(f, "missing parameter"),
-			Self::TrailingInput => write!(f, "trailing input"),
-			Self::EmptyExpression => write!(f, "empty expression"),
-			Self::UnexpectedToken => write!(f, "unexpected token"),
-			Self::UnexpectedEof => write!(f, "unexpected end of input"),
-			Self::DuplicateParameter { name } =>
-			{
-				write!(f, "duplicate parameter `{}`", name)
-			},
-			Self::BindingCollidesWithParameter { name } =>
-			{
-				write!(
-					f,
-					"local binding `{}` collides with formal parameter",
-					name
-				)
-			},
-			Self::DuplicateBinding { name } =>
-			{
-				write!(f, "duplicate local binding `{}`", name)
-			},
-			Self::UseBeforeBind { name } =>
-			{
-				write!(f, "reference to `{}` precedes its binding", name)
-			}
-		}
+		write!(f, "{}", self.text())
 	}
 }
 
@@ -566,8 +585,9 @@ pub struct Diagnostic
 	/// original source.
 	pub span: SourceSpan,
 
-	/// A human-readable error message.
-	pub message: String,
+	/// The error message, as a [text](Text) that renders in English as its
+	/// [`Display`], and that a host may render in any language.
+	pub message: Text,
 
 	/// Secondary spans that enrich the diagnostic with related context, such
 	/// as the prior occurrence of a duplicate name. Each entry is a
@@ -593,9 +613,9 @@ pub struct RelatedLabel
 	/// The byte range of the related region in the original source.
 	pub span: SourceSpan,
 
-	/// A short human-readable explanation of the relationship, such as
-	/// `"first declared here"`.
-	pub message: String
+	/// A short explanation of the relationship, such as `first declared
+	/// here`, as a [text](Text).
+	pub message: Text
 }
 
 impl Display for Diagnostic
@@ -625,8 +645,8 @@ impl Display for Diagnostic
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Suggestion
 {
-	/// A human-readable description of the fix.
-	pub description: String,
+	/// A description of the fix, as a [text](Text).
+	pub description: Text,
 
 	/// The edits that make the fix, in ascending order of position. They do
 	/// not overlap, though insertions may abut.
@@ -713,11 +733,13 @@ pub struct Placeholder
 	/// [replacement](Edit::replacement) text that contains it.
 	pub span: SourceSpan,
 
-	/// A description of what belongs here (e.g., "face count", "operand").
-	pub description: &'static str,
+	/// A description of what belongs here (e.g., `face count`, `operand`), as
+	/// a [text](Text).
+	pub description: Text,
 
-	/// The kinds of expressions that are valid at this position.
-	pub valid_kinds: &'static [&'static str]
+	/// The kinds of expressions that are valid at this position, each as a
+	/// [text](Text), e.g., `integer` or `{variable}`.
+	pub valid_kinds: &'static [Text]
 }
 
 /// The result of diagnosing a source string.
@@ -740,31 +762,76 @@ pub struct DiagnoseResult
 	pub corrected_source: Option<String>
 }
 
+/// Declare a valid kind of source text, shown as written: `{variable}`.
+macro_rules! code_kind {
+	($code:literal) => {
+		Text {
+			message: &catalog::VALID_KIND_CODE,
+			args: Cow::Borrowed(&[Arg::new(
+				"code",
+				Value::Code(Cow::Borrowed($code))
+			)])
+		}
+	};
+}
+
+/// The valid kind `{variable}`.
+const VARIABLE_KIND: Text = code_kind!("{variable}");
+
+/// The valid kind `(expression)`.
+const GROUP_KIND: Text = code_kind!("(expression)");
+
+/// The valid kind `lowest`.
+const LOWEST_KIND: Text = code_kind!("lowest");
+
+/// The valid kind `highest`.
+const HIGHEST_KIND: Text = code_kind!("highest");
+
+/// The valid kind `..`.
+const HALF_OPEN_KIND: Text = code_kind!("..");
+
+/// The valid kind `..=`.
+const INCLUSIVE_KIND: Text = code_kind!("..=");
+
+/// The valid kind `integer`.
+const INTEGER_KIND: Text = Text::fixed(&catalog::INTEGER);
+
+/// The valid kind `dice expression`.
+const DICE_EXPRESSION_KIND: Text = Text::fixed(&catalog::DICE_EXPRESSION);
+
 /// Valid expression kinds for operand positions.
-const OPERAND_KINDS: &[&str] =
-	&["integer", "{variable}", "(expression)", "dice expression"];
+const OPERAND_KINDS: &[Text] = &[
+	INTEGER_KIND,
+	VARIABLE_KIND,
+	GROUP_KIND,
+	DICE_EXPRESSION_KIND
+];
 
 /// Valid expression kinds for face count positions.
-const FACE_COUNT_KINDS: &[&str] = &["integer", "{variable}", "(expression)"];
+const FACE_COUNT_KINDS: &[Text] = &[INTEGER_KIND, VARIABLE_KIND, GROUP_KIND];
 
 /// Valid expression kinds for positions that only a dice expression may fill.
-const DICE_KINDS: &[&str] = &["dice expression"];
+const DICE_KINDS: &[Text] = &[DICE_EXPRESSION_KIND];
 
 /// Valid kinds for the digits after the sign of a value.
-const DIGITS_KINDS: &[&str] = &["digits"];
+const DIGITS_KINDS: &[Text] = &[Text::fixed(&catalog::VALID_KIND_DIGITS)];
 
 /// Valid kinds for the direction of a drop or keep clause.
-const DIRECTION_KINDS: &[&str] = &["lowest", "highest"];
+const DIRECTION_KINDS: &[Text] = &[LOWEST_KIND, HIGHEST_KIND];
 
 /// Valid kinds for the predicate of a reroll or explode clause.
-const PREDICATE_KINDS: &[&str] = &["comparison", "list", "range"];
+const PREDICATE_KINDS: &[Text] = &[
+	Text::fixed(&catalog::VALID_KIND_COMPARISON),
+	Text::fixed(&catalog::VALID_KIND_LIST),
+	Text::fixed(&catalog::VALID_KIND_RANGE)
+];
 
 /// Valid expression kinds for the threshold of a reroll or explode clause, and
 /// the endpoints of its range.
-const THRESHOLD_KINDS: &[&str] = &["integer", "{variable}", "(expression)"];
+const THRESHOLD_KINDS: &[Text] = &[INTEGER_KIND, VARIABLE_KIND, GROUP_KIND];
 
 /// Valid kinds for the operator of the range of a reroll or explode clause.
-const RANGE_OPERATOR_KINDS: &[&str] = &["..", "..="];
+const RANGE_OPERATOR_KINDS: &[Text] = &[HALF_OPEN_KIND, INCLUSIVE_KIND];
 
 /// A part of a reroll or explode clause that may be missing, each of which has
 /// a [kind](DiagnosticKind) of diagnostic for either clause.
@@ -1341,22 +1408,19 @@ impl<'src> Doctor<'src>
 
 		// Check for specific patterns based on the failure and the source.
 		let expects_expression = expectations.iter().any(|e| {
-			let s = e.as_ref();
-			s == "integer"
-				|| s == "dice expression"
-				|| s == "`(`"
-				|| s == "`{`"
-				|| s == "`[`"
-				|| s == "`-`"
+			matches!(e, Expectation::Integer | Expectation::DiceExpression)
+				|| e.is_token("(")
+				|| e.is_token("{")
+				|| e.is_token("[")
+				|| e.is_token("-")
 		});
-		let expects_delimiter =
-			expectations.iter().find_map(|e| match e.as_ref()
-			{
-				"`)`" => Some(('(', ')')),
-				"`]`" => Some(('[', ']')),
-				"`}`" => Some(('{', '}')),
-				_ => None
-			});
+		let expects_delimiter = expectations.iter().find_map(|e| match e
+		{
+			_ if e.is_token(")") => Some(('(', ')')),
+			_ if e.is_token("]") => Some(('[', ']')),
+			_ if e.is_token("}") => Some(('{', '}')),
+			_ => None
+		});
 
 		// Pattern: closing brace of a variable expected → unclosed delimiter.
 		// The name reads everything up to the next brace or the end of the
@@ -1622,7 +1686,7 @@ impl<'src> Doctor<'src>
 
 		// Pattern: expression or identifier expected after delimiter/operator.
 		let expects_identifier =
-			expectations.iter().any(|e| e.as_ref() == "identifier");
+			expectations.contains(&Expectation::Identifier);
 		if (expects_expression || expects_identifier)
 			&& let Some((prev, prev_pos)) = self.preceding(pos)
 		{
@@ -1701,7 +1765,7 @@ impl<'src> Doctor<'src>
 		if let Site::Direction { keep } = site.site
 			&& expectations
 				.iter()
-				.any(|e| e.as_ref() == "`lowest`" || e.as_ref() == "`highest`")
+				.any(|e| e.is_token("lowest") || e.is_token("highest"))
 			&& let Some((last, last_pos)) = self.preceding(pos)
 		{
 			let verb_end = last_pos + last.len_utf8();
@@ -1741,7 +1805,7 @@ impl<'src> Doctor<'src>
 		if site.site == Site::ParameterColon
 			&& expectations
 				.iter()
-				.any(|e| e.as_ref() == "`,`" || e.as_ref() == "`:`")
+				.any(|e| e.is_token(",") || e.is_token(":"))
 			&& let Some(analysis) = self.incomplete_parameters(pos)
 		{
 			return analysis;
@@ -1770,7 +1834,7 @@ impl<'src> Doctor<'src>
 
 		// Pattern: end of input from all_consuming → trailing input.
 		if site.site == Site::TrailingInput
-			&& expectations.iter().any(|e| e.as_ref() == "end of input")
+			&& expectations.contains(&Expectation::EndOfInput)
 			&& !at_eof
 		{
 			self.trailing = true;
@@ -1786,7 +1850,10 @@ impl<'src> Doctor<'src>
 					start: pos,
 					end: pos
 				},
-				message: "unexpected end of input".into(),
+				message: text!(
+					catalog::UNEXPECTED,
+					found = Value::phrase(text!(catalog::END_OF_INPUT))
+				),
 				related: vec![],
 				suggestions: vec![]
 			}
@@ -1797,7 +1864,10 @@ impl<'src> Doctor<'src>
 			Diagnostic {
 				kind: DiagnosticKind::UnexpectedToken,
 				span: SourceSpan { start, end },
-				message: format!("unexpected `{}`", token),
+				message: text!(
+					catalog::UNEXPECTED_TOKEN,
+					token = Value::code(token.to_string())
+				),
 				related: vec![],
 				suggestions: vec![]
 			}
@@ -2098,9 +2168,9 @@ impl<'src> Doctor<'src>
 		if let Some(prefix) = prefix
 		{
 			suggestions.push(Suggestion {
-				description: format!(
-					"wrap `{}` in braces",
-					canonical_name(prefix)
+				description: text!(
+					catalog::FIX_WRAP_IN_BRACES,
+					name = Value::code(canonical_name(prefix).into_owned())
 				),
 				edits: vec![
 					insertion(pos, "{"),
@@ -2110,10 +2180,14 @@ impl<'src> Doctor<'src>
 		}
 		// Always offer wrapping the whole identifier.
 		suggestions.push(Suggestion {
-			description: format!(
-				"use `{}` as a {} name",
-				canonical_name(name),
-				what
+			description: text!(
+				*match what
+				{
+					"parameter" => &catalog::FIX_USE_AS_PARAMETER_NAME,
+					"binding" => &catalog::FIX_USE_AS_BINDING_NAME,
+					_ => &catalog::FIX_USE_AS_VARIABLE_NAME
+				},
+				name = Value::code(canonical_name(name).into_owned())
 			),
 			edits: vec![insertion(pos, "{"), insertion(name_end, "}")]
 		});
@@ -2131,11 +2205,15 @@ impl<'src> Doctor<'src>
 					start: pos,
 					end: name_end
 				},
-				message: format!(
-					"bare identifier `{}` is not valid here; \
-					 {}s must be wrapped in `{{}}`",
-					canonical_name(bare_name),
-					what
+				message: text!(
+					*match what
+					{
+						"parameter" => &catalog::BARE_PARAMETER,
+						"binding" => &catalog::BARE_BINDING,
+						_ => &catalog::BARE_VARIABLE
+					},
+					name = Value::code(canonical_name(bare_name).into_owned()),
+					braces = Value::code("{}")
 				),
 				related: vec![],
 				suggestions
@@ -2201,14 +2279,14 @@ impl<'src> Doctor<'src>
 		let suggestion = if trailing_works
 		{
 			Suggestion {
-				description: "complete parameter definition".into(),
+				description: text!(catalog::FIX_COMPLETE_PARAMETERS),
 				edits: vec![replacement(end, trailing_start, ": ")]
 			}
 		}
 		else
 		{
 			Suggestion {
-				description: "complete parameter definition".into(),
+				description: text!(catalog::FIX_COMPLETE_PARAMETERS),
 				edits: vec![Edit {
 					span: SourceSpan {
 						start: end,
@@ -2217,7 +2295,7 @@ impl<'src> Doctor<'src>
 					replacement: ": 0".into(),
 					placeholders: vec![Placeholder {
 						span: SourceSpan { start: 2, end: 3 },
-						description: "expression",
+						description: text!(catalog::PHRASE_EXPRESSION),
 						valid_kinds: OPERAND_KINDS
 					}]
 				}]
@@ -2226,7 +2304,10 @@ impl<'src> Doctor<'src>
 		let diagnostic = Diagnostic {
 			kind: DiagnosticKind::IncompleteParameterDefinition,
 			span: SourceSpan { start, end },
-			message: "expected `:` and expression body after parameters".into(),
+			message: text!(
+				catalog::EXPECTED_PARAMETERS_BODY,
+				colon = Value::code(":")
+			),
 			related: vec![],
 			suggestions: vec![suggestion]
 		};
@@ -2264,13 +2345,14 @@ impl<'src> Doctor<'src>
 				start: pos,
 				end: source.len()
 			},
-			message: format!(
-				"unexpected `{}` after expression",
-				unexpected_token(source, pos).2
+			message: text!(
+				catalog::UNEXPECTED_AFTER_EXPRESSION,
+				token =
+					Value::code(unexpected_token(source, pos).2.to_string())
 			),
 			related: vec![],
 			suggestions: vec![Suggestion {
-				description: "remove trailing input".into(),
+				description: text!(catalog::FIX_REMOVE_TRAILING_INPUT),
 				edits: vec![replacement(kept, source.len(), "")]
 			}]
 		}
@@ -2538,7 +2620,7 @@ struct Token
 
 	/// The description and valid kinds of the placeholder that the token is,
 	/// if any.
-	placeholder: Option<(&'static str, &'static [&'static str])>
+	placeholder: Option<(Text, &'static [Text])>
 }
 
 impl Token
@@ -2550,12 +2632,12 @@ impl Token
 	///
 	/// # Returns
 	/// The token.
-	const fn operand(description: &'static str) -> Self
+	const fn operand(description: &'static Message) -> Self
 	{
 		Self {
 			text: "0",
 			needed_at: |site| matches!(site, Site::Goal { .. }),
-			placeholder: Some((description, OPERAND_KINDS))
+			placeholder: Some((Text::fixed(description), OPERAND_KINDS))
 		}
 	}
 
@@ -2592,23 +2674,28 @@ impl Shape
 	/// The tokens.
 	fn tokens(self) -> &'static [Token]
 	{
-		const GROUP: &[Token] =
-			&[Token::operand("expression"), Token::closer(")")];
+		const GROUP: &[Token] = &[
+			Token::operand(&catalog::PHRASE_EXPRESSION),
+			Token::closer(")")
+		];
 		const RANGE: &[Token] = &[
-			Token::operand("range start"),
+			Token::operand(&catalog::PHRASE_RANGE_START),
 			Token {
 				text: ":",
 				needed_at: |site| matches!(site, Site::Colon { .. }),
 				placeholder: None
 			},
-			Token::operand("range end"),
+			Token::operand(&catalog::PHRASE_RANGE_END),
 			Token::closer("]")
 		];
 		const CUSTOM_FACES: &[Token] = &[
 			Token {
 				text: "0",
 				needed_at: |site| matches!(site, Site::FaceValue { .. }),
-				placeholder: Some(("face value", &["integer"]))
+				placeholder: Some((
+					Text::fixed(&catalog::PHRASE_FACE_VALUE),
+					&[INTEGER_KIND]
+				))
 			},
 			Token::closer("]")
 		];
@@ -2616,22 +2703,32 @@ impl Shape
 			Token {
 				text: "x",
 				needed_at: |site| matches!(site, Site::VariableName { .. }),
-				placeholder: Some(("identifier", &["identifier"]))
+				placeholder: Some((
+					Text::fixed(&catalog::IDENTIFIER),
+					&[Text::fixed(&catalog::IDENTIFIER)]
+				))
 			},
 			Token::closer("}")
 		];
-		const RANGE_END: &[Token] =
-			&[Token::operand("range end"), Token::closer("]")];
+		const RANGE_END: &[Token] = &[
+			Token::operand(&catalog::PHRASE_RANGE_END),
+			Token::closer("]")
+		];
 		const ARGUMENTS: &[Token] = &[
-			Token::operand("argument"),
+			Token::operand(&catalog::PHRASE_ARGUMENT),
 			Token::COMMA,
-			Token::operand("argument"),
+			Token::operand(&catalog::PHRASE_ARGUMENT),
 			Token::closer(")")
 		];
-		const ARGUMENT: &[Token] =
-			&[Token::operand("argument"), Token::closer(")")];
-		const SECOND_ARGUMENT: &[Token] =
-			&[Token::COMMA, Token::operand("argument"), Token::closer(")")];
+		const ARGUMENT: &[Token] = &[
+			Token::operand(&catalog::PHRASE_ARGUMENT),
+			Token::closer(")")
+		];
+		const SECOND_ARGUMENT: &[Token] = &[
+			Token::COMMA,
+			Token::operand(&catalog::PHRASE_ARGUMENT),
+			Token::closer(")")
+		];
 		match self
 		{
 			Shape::Group => GROUP,
@@ -2654,20 +2751,23 @@ impl Shape
 	///
 	/// # Returns
 	/// A description of the supplied tokens.
-	fn what(self, supplied: usize) -> &'static str
+	fn what(self, supplied: usize) -> Text
 	{
-		match (self, supplied)
+		Text::fixed(match (self, supplied)
 		{
-			(Shape::Group, _) => "expression",
-			(Shape::Range, 1) => "range start",
-			(Shape::Range, _) => "range start and end",
-			(Shape::CustomFaces, _) => "face value",
-			(Shape::Variable, _) => "identifier",
-			(Shape::RangeEnd, _) => "range end",
-			(Shape::Arguments, 1) | (Shape::Argument, _) => "argument",
-			(Shape::Arguments, _) => "arguments",
-			(Shape::SecondArgument, _) => "second argument"
-		}
+			(Shape::Group, _) => &catalog::PHRASE_EXPRESSION,
+			(Shape::Range, 1) => &catalog::PHRASE_RANGE_START,
+			(Shape::Range, _) => &catalog::PHRASE_RANGE_START_AND_END,
+			(Shape::CustomFaces, _) => &catalog::PHRASE_FACE_VALUE,
+			(Shape::Variable, _) => &catalog::IDENTIFIER,
+			(Shape::RangeEnd, _) => &catalog::PHRASE_RANGE_END,
+			(Shape::Arguments, 1) | (Shape::Argument, _) =>
+			{
+				&catalog::PHRASE_ARGUMENT
+			},
+			(Shape::Arguments, _) => &catalog::PHRASE_ARGUMENTS,
+			(Shape::SecondArgument, _) => &catalog::PHRASE_SECOND_ARGUMENT
+		})
 	}
 }
 
@@ -2753,14 +2853,14 @@ impl Compound
 		let mut placeholders = Vec::new();
 		for token in &tokens[..self.supplied]
 		{
-			if let Some((description, valid_kinds)) = token.placeholder
+			if let Some((description, valid_kinds)) = &token.placeholder
 			{
 				placeholders.push(Placeholder {
 					span: SourceSpan {
 						start: replacement.len(),
 						end: replacement.len() + token.text.len()
 					},
-					description,
+					description: description.clone(),
 					valid_kinds
 				});
 			}
@@ -2789,9 +2889,18 @@ impl Compound
 				| Shape::Argument
 				| Shape::SecondArgument =>
 				{
-					format!("insert {} and `{}`", self.shape.what(0), closer)
+					text!(
+						catalog::FIX_INSERT_AND_CLOSE,
+						what = Value::phrase(self.shape.what(0)),
+						closer = Value::code(closer)
+					)
 				},
-				_ => format!("insert expression and `{}`", closer)
+				_ => text!(
+					catalog::FIX_INSERT_AND_CLOSE,
+					what =
+						Value::phrase(Text::fixed(&catalog::PHRASE_EXPRESSION)),
+					closer = Value::code(closer)
+				)
 			};
 			Diagnostic {
 				kind: DiagnosticKind::UnclosedDelimiter {
@@ -2799,7 +2908,11 @@ impl Compound
 					expected_closer: closer.chars().next().unwrap_or(')')
 				},
 				span,
-				message: format!("expected `{}` to close `{}`", closer, opener),
+				message: text!(
+					catalog::EXPECTED_CLOSER,
+					closer = Value::code(closer),
+					opener = Value::code(opener.to_string())
+				),
 				related: vec![],
 				suggestions: vec![Suggestion { description, edits }]
 			}
@@ -2811,10 +2924,17 @@ impl Compound
 			Diagnostic {
 				kind: DiagnosticKind::MissingExpression { opener },
 				span,
-				message: format!("expected {} before `{}`", what, next),
+				message: text!(
+					catalog::EXPECTED_BEFORE,
+					what = Value::phrase(what.clone()),
+					next = Value::code(next.to_string())
+				),
 				related: vec![],
 				suggestions: vec![Suggestion {
-					description: format!("insert {}", what),
+					description: text!(
+						catalog::FIX_INSERT,
+						what = Value::phrase(what)
+					),
 					edits
 				}]
 			}
@@ -2853,10 +2973,17 @@ fn make_unclosed_delimiter(
 			start: opener_pos,
 			end: opener_pos + opener.len_utf8()
 		},
-		message: format!("expected `{}` to close `{}`", closer, opener),
+		message: text!(
+			catalog::EXPECTED_CLOSER,
+			closer = Value::code(closer.to_string()),
+			opener = Value::code(opener.to_string())
+		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: format!("insert `{}`", closer),
+			description: text!(
+				catalog::FIX_INSERT_TOKEN,
+				token = Value::code(closer.to_string())
+			),
 			edits: vec![insertion(error_pos, &closer.to_string())]
 		}]
 	}
@@ -2909,7 +3036,11 @@ fn make_unclosed_brace(
 				.trim_start_matches(is_token_space)
 				.starts_with(is_bare_word_start);
 			(i == 0 || !bare).then(|| Suggestion {
-				description: format!("insert `}}` before `{}`", before),
+				description: text!(
+					catalog::FIX_INSERT_TOKEN_BEFORE,
+					token = Value::code("}"),
+					before = Value::code(before.to_string())
+				),
 				edits: vec![insertion(end, "}")]
 			})
 		})
@@ -3016,11 +3147,17 @@ fn make_missing_right_operand(
 			start: op_pos,
 			end: error_pos
 		},
-		message: format!("expected operand after `{}`", operator),
+		message: text!(
+			catalog::EXPECTED_OPERAND_AFTER,
+			operator = Value::code(operator.to_string())
+		),
 		related: vec![],
 		suggestions: vec![
 			Suggestion {
-				description: format!("insert operand after `{}`", operator),
+				description: text!(
+					catalog::FIX_INSERT_OPERAND_AFTER,
+					operator = Value::code(operator.to_string())
+				),
 				edits: vec![Edit {
 					span: SourceSpan {
 						start: error_pos,
@@ -3032,13 +3169,16 @@ fn make_missing_right_operand(
 							start: placeholder_start,
 							end: placeholder_end
 						},
-						description: "operand",
+						description: text!(catalog::PHRASE_OPERAND),
 						valid_kinds: OPERAND_KINDS
 					}]
 				}]
 			},
 			Suggestion {
-				description: format!("remove `{}`", operator),
+				description: text!(
+					catalog::FIX_REMOVE_TOKEN,
+					token = Value::code(operator.to_string())
+				),
 				edits: vec![replacement(
 					before_op.len(),
 					source.len() - rest.len(),
@@ -3075,11 +3215,17 @@ fn make_missing_left_operand(
 			start: op_pos,
 			end: op_end
 		},
-		message: format!("expected operand before `{}`", operator),
+		message: text!(
+			catalog::EXPECTED_OPERAND_BEFORE,
+			operator = Value::code(operator.to_string())
+		),
 		related: vec![],
 		suggestions: vec![
 			Suggestion {
-				description: format!("insert operand before `{}`", operator),
+				description: text!(
+					catalog::FIX_INSERT_OPERAND_BEFORE,
+					operator = Value::code(operator.to_string())
+				),
 				edits: vec![Edit {
 					span: SourceSpan {
 						start: op_pos,
@@ -3088,13 +3234,16 @@ fn make_missing_left_operand(
 					replacement: "0 ".into(),
 					placeholders: vec![Placeholder {
 						span: SourceSpan { start: 0, end: 1 },
-						description: "operand",
+						description: text!(catalog::PHRASE_OPERAND),
 						valid_kinds: OPERAND_KINDS
 					}]
 				}]
 			},
 			Suggestion {
-				description: format!("remove `{}`", operator),
+				description: text!(
+					catalog::FIX_REMOVE_TOKEN,
+					token = Value::code(operator.to_string())
+				),
 				edits: vec![replacement(
 					op_pos,
 					source.len() - after_op.len(),
@@ -3124,10 +3273,16 @@ fn make_missing_parameter(comma: usize, next: usize) -> Diagnostic
 			start: comma,
 			end: comma + 1
 		},
-		message: "expected a formal parameter after `,`".into(),
+		message: text!(
+			catalog::EXPECTED_PARAMETER_AFTER,
+			comma = Value::code(",")
+		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: "remove `,`".into(),
+			description: text!(
+				catalog::FIX_REMOVE_TOKEN,
+				token = Value::code(",")
+			),
 			edits: vec![replacement(comma, next, "")]
 		}]
 	}
@@ -3154,13 +3309,16 @@ fn make_missing_dice_faces(source: &str, d_pos: usize) -> Diagnostic
 			start: d_pos,
 			end: d_pos + 1
 		},
-		message: format!(
-			"expected face count after `{}`",
-			&source[d_pos..d_pos + 1]
+		message: text!(
+			catalog::EXPECTED_FACE_COUNT_AFTER,
+			operator = Value::code(source[d_pos..d_pos + 1].to_string())
 		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: "insert face count".into(),
+			description: text!(
+				catalog::FIX_INSERT,
+				what = Value::phrase(text!(catalog::PHRASE_FACE_COUNT))
+			),
 			edits: vec![Edit {
 				span: SourceSpan {
 					start: insert_pos,
@@ -3169,7 +3327,7 @@ fn make_missing_dice_faces(source: &str, d_pos: usize) -> Diagnostic
 				replacement: "6".into(),
 				placeholders: vec![Placeholder {
 					span: SourceSpan { start: 0, end: 1 },
-					description: "face count",
+					description: text!(catalog::PHRASE_FACE_COUNT),
 					valid_kinds: FACE_COUNT_KINDS
 				}]
 			}]
@@ -3200,11 +3358,14 @@ fn make_dangling_sign(sign: usize, digits: Option<&str>) -> Diagnostic
 			start: sign,
 			end: at
 		},
-		message: "expected digits after `-`".into(),
+		message: text!(catalog::EXPECTED_DIGITS_AFTER, sign = Value::code("-")),
 		related: vec![],
 		suggestions: digits
 			.map(|digits| Suggestion {
-				description: "insert digits".into(),
+				description: text!(
+					catalog::FIX_INSERT,
+					what = Value::phrase(text!(catalog::VALID_KIND_DIGITS))
+				),
 				edits: vec![Edit {
 					span: SourceSpan { start: at, end: at },
 					replacement: digits.into(),
@@ -3213,7 +3374,7 @@ fn make_dangling_sign(sign: usize, digits: Option<&str>) -> Diagnostic
 							start: 0,
 							end: digits.len()
 						},
-						description: "digits",
+						description: text!(catalog::VALID_KIND_DIGITS),
 						valid_kinds: DIGITS_KINDS
 					}]
 				}]
@@ -3270,7 +3431,7 @@ fn make_misplaced_clause(
 				.into(),
 			placeholders: vec![Placeholder {
 				span: SourceSpan { start: 1, end: 2 },
-				description: "face count",
+				description: text!(catalog::PHRASE_FACE_COUNT),
 				valid_kinds: FACE_COUNT_KINDS
 			}]
 		}
@@ -3298,7 +3459,7 @@ fn make_misplaced_clause(
 					start: separator.len(),
 					end: separator.len() + 3
 				},
-				description: "dice expression",
+				description: text!(catalog::DICE_EXPRESSION),
 				valid_kinds: DICE_KINDS
 			}]
 		}
@@ -3309,21 +3470,21 @@ fn make_misplaced_clause(
 			start: verb_pos,
 			end: verb_pos + verb.len()
 		},
-		message: format!("`{verb}` must follow a dice expression"),
+		message: text!(
+			catalog::VERB_MUST_FOLLOW_DICE,
+			verb = Value::code(verb)
+		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: match (after_operand, verb)
-			{
-				(true, "drop") => format!("insert dice faces before `{verb}`"),
-				(true, _) =>
+			description: text!(
+				*match (after_operand, verb)
 				{
-					format!("insert a dice operator and faces before `{verb}`")
+					(true, "drop") => &catalog::FIX_INSERT_FACES_BEFORE,
+					(true, _) => &catalog::FIX_INSERT_OPERATOR_AND_FACES_BEFORE,
+					(false, _) => &catalog::FIX_INSERT_DICE_BEFORE
 				},
-				(false, _) =>
-				{
-					format!("insert a dice expression before `{verb}`")
-				}
-			},
+				verb = Value::code(verb)
+			),
 			edits: vec![edit]
 		}]
 	}
@@ -3356,10 +3517,22 @@ fn make_incomplete_clause(keep: bool, verb_end: usize) -> Diagnostic
 			start: verb_end.saturating_sub(verb.len()),
 			end: verb_end
 		},
-		message: format!("expected `lowest` or `highest` after `{verb}`"),
+		message: text!(
+			catalog::EXPECTED_DIRECTION_AFTER,
+			lowest = Value::code("lowest"),
+			highest = Value::code("highest"),
+			verb = Value::code(verb)
+		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: format!("insert {verb} direction"),
+			description: if keep
+			{
+				text!(catalog::FIX_INSERT_KEEP_DIRECTION)
+			}
+			else
+			{
+				text!(catalog::FIX_INSERT_DROP_DIRECTION)
+			},
 			edits: vec![Edit {
 				span: SourceSpan {
 					start: verb_end,
@@ -3371,7 +3544,7 @@ fn make_incomplete_clause(keep: bool, verb_end: usize) -> Diagnostic
 						start: 1,
 						end: 1 + direction.len()
 					},
-					description: "direction",
+					description: text!(catalog::PHRASE_DIRECTION),
 					valid_kinds: DIRECTION_KINDS
 				}]
 			}]
@@ -3432,7 +3605,7 @@ fn padded_insertion(
 	source: &str,
 	pos: usize,
 	token: &str,
-	placeholder: Option<(&'static str, &'static [&'static str])>
+	placeholder: Option<(Text, &'static [Text])>
 ) -> Edit
 {
 	let (replacement, start) = padded(source, pos, token);
@@ -3511,15 +3684,29 @@ fn make_missing_predicate(
 			start: verb_end.saturating_sub(verb.len()),
 			end: verb_end
 		},
-		message: format!("expected a comparator or `in` after `{verb}`"),
+		message: text!(
+			catalog::EXPECTED_PREDICATE_AFTER,
+			in_keyword = Value::code("in"),
+			verb = Value::code(verb)
+		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: format!("insert {verb} predicate"),
+			description: match kind
+			{
+				PredicatedKind::Reroll =>
+				{
+					text!(catalog::FIX_INSERT_REROLL_PREDICATE)
+				},
+				PredicatedKind::Explode =>
+				{
+					text!(catalog::FIX_INSERT_EXPLODE_PREDICATE)
+				}
+			},
 			edits: vec![padded_insertion(
 				source,
 				pos,
 				&predicate,
-				Some(("predicate", PREDICATE_KINDS))
+				Some((text!(catalog::PHRASE_PREDICATE), PREDICATE_KINDS))
 			)]
 		}]
 	}
@@ -3556,30 +3743,48 @@ fn make_missing_operand(
 	signed: bool
 ) -> Diagnostic
 {
-	let after = before.map_or(String::new(), |before| {
-		format!(" after `{}`", &source[before.start..before.end])
+	let after = before.map(|before| {
+		Value::code(source[before.start..before.end].to_string())
 	});
-	let (message, description, what) = match part
+	let (expected, expected_after, what): (
+		&'static Message,
+		&'static Message,
+		&'static Message
+	) = match part
 	{
 		ClausePart::Threshold => (
-			format!("expected a threshold{after}"),
-			"insert threshold",
-			"threshold"
+			&catalog::EXPECTED_THRESHOLD,
+			&catalog::EXPECTED_THRESHOLD_AFTER,
+			&catalog::PHRASE_THRESHOLD
 		),
 		ClausePart::RangeStart => (
-			format!("expected a list or a range{after}"),
-			"insert range start",
-			"range start"
+			&catalog::EXPECTED_LIST_OR_RANGE,
+			&catalog::EXPECTED_LIST_OR_RANGE_AFTER,
+			&catalog::PHRASE_RANGE_START
 		),
 		_ => (
-			format!("expected the end of the range{after}"),
-			"insert range end",
-			"range end"
+			&catalog::EXPECTED_RANGE_END,
+			&catalog::EXPECTED_RANGE_END_AFTER,
+			&catalog::PHRASE_RANGE_END
 		)
 	};
+	let message = match after
+	{
+		Some(after) =>
+		{
+			Text::new(expected_after, vec![Arg::new("after", after)])
+		},
+		None => Text::fixed(expected)
+	};
+	let description =
+		text!(catalog::FIX_INSERT, what = Value::phrase(Text::fixed(what)));
 	let operand = PLACEHOLDER_OPERAND.to_string();
-	let mut edit =
-		padded_insertion(source, pos, &operand, Some((what, THRESHOLD_KINDS)));
+	let mut edit = padded_insertion(
+		source,
+		pos,
+		&operand,
+		Some((Text::fixed(what), THRESHOLD_KINDS))
+	);
 	if signed && edit.replacement.starts_with(' ')
 	{
 		edit.replacement.remove(0);
@@ -3595,7 +3800,7 @@ fn make_missing_operand(
 		message,
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: description.into(),
+			description,
 			edits: vec![edit]
 		}]
 	}
@@ -3626,15 +3831,25 @@ fn make_missing_range_operator(
 	Diagnostic {
 		kind: ClausePart::RangeOperator.missing(kind),
 		span: token_span(source, pos, at_eof),
-		message: "expected `..` or `..=` after the start of the range".into(),
+		message: text!(
+			catalog::EXPECTED_RANGE_OPERATOR,
+			half_open = Value::code(".."),
+			inclusive = Value::code("..=")
+		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: "insert range operator".into(),
+			description: text!(
+				catalog::FIX_INSERT,
+				what = Value::phrase(text!(catalog::PHRASE_RANGE_OPERATOR))
+			),
 			edits: vec![padded_insertion(
 				source,
 				pos,
 				"..=",
-				Some(("range operator", RANGE_OPERATOR_KINDS))
+				Some((
+					text!(catalog::PHRASE_RANGE_OPERATOR),
+					RANGE_OPERATOR_KINDS
+				))
 			)]
 		}]
 	}
@@ -3669,17 +3884,28 @@ fn make_missing_times(
 	let before = &source[..before_end];
 	let after = ["∞", "unlimited"]
 		.into_iter()
-		.find(|keyword| before.ends_with(keyword))
-		.map_or(Cow::Borrowed("the count"), |keyword| {
-			Cow::Owned(format!("`{keyword}`"))
-		});
+		.find(|keyword| before.ends_with(keyword));
 	Diagnostic {
 		kind: ClausePart::Times.missing(kind),
 		span: token_span(source, pos, at_eof),
-		message: format!("expected `{word}` after {after}"),
+		message: match after
+		{
+			Some(keyword) => text!(
+				catalog::EXPECTED_TIMES_AFTER,
+				word = Value::code(word),
+				after = Value::code(keyword)
+			),
+			None => text!(
+				catalog::EXPECTED_TIMES_AFTER_COUNT,
+				word = Value::code(word)
+			)
+		},
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: format!("insert `{word}`"),
+			description: text!(
+				catalog::FIX_INSERT_TOKEN,
+				token = Value::code(word)
+			),
 			edits: vec![padded_insertion(source, pos, word, None)]
 		}]
 	}
@@ -3712,10 +3938,18 @@ fn make_unknown_function(
 			start: pos,
 			end: pos + name.len()
 		},
-		message: format!("unknown function `{name}`; use `{keyword}`"),
+		message: text!(
+			catalog::UNKNOWN_FUNCTION,
+			name = Value::code(name.to_string()),
+			keyword = Value::code(keyword)
+		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: format!("replace `{name}` with `{keyword}`"),
+			description: text!(
+				catalog::FIX_REPLACE,
+				old = Value::code(name.to_string()),
+				new = Value::code(keyword)
+			),
 			edits: vec![replacement(pos, pos + name.len(), keyword)]
 		}]
 	}
@@ -3760,7 +3994,11 @@ fn make_lone_argument(
 	if lone.dice
 	{
 		suggestions.push(Suggestion {
-			description: format!("keep the {keyword} die"),
+			description: match lone.direction
+			{
+				Direction::Highest => text!(catalog::FIX_KEEP_HIGHEST_DIE),
+				Direction::Lowest => text!(catalog::FIX_KEEP_LOWEST_DIE)
+			},
 			edits: replace("", &format!(" keep {keyword}"))
 		});
 	}
@@ -3768,20 +4006,20 @@ fn make_lone_argument(
 		if lone.bare
 		{
 			Suggestion {
-				description: "use the argument alone".into(),
+				description: text!(catalog::FIX_ARGUMENT_ALONE),
 				edits: replace("", "")
 			}
 		}
 		else
 		{
 			Suggestion {
-				description: "use the argument alone, grouped".into(),
+				description: text!(catalog::FIX_ARGUMENT_ALONE_GROUPED),
 				edits: replace("(", ")")
 			}
 		}
 	);
 	suggestions.push(Suggestion {
-		description: "insert a second argument".into(),
+		description: text!(catalog::FIX_INSERT_SECOND_ARGUMENT),
 		edits: vec![Edit {
 			span: SourceSpan {
 				start: argument.end,
@@ -3790,7 +4028,7 @@ fn make_lone_argument(
 			replacement: ", 0".into(),
 			placeholders: vec![Placeholder {
 				span: SourceSpan { start: 2, end: 3 },
-				description: "argument",
+				description: text!(catalog::PHRASE_ARGUMENT),
 				valid_kinds: OPERAND_KINDS
 			}]
 		}]
@@ -3801,9 +4039,7 @@ fn make_lone_argument(
 			start: lone.call,
 			end: name_end
 		},
-		message: format!(
-			"`{keyword}` needs two or more arguments, but has only one"
-		),
+		message: text!(catalog::LONE_ARGUMENT, keyword = Value::code(keyword)),
 		related: vec![],
 		suggestions
 	}
@@ -3833,10 +4069,17 @@ fn make_missing_comma(source: &str, after: usize, pos: usize) -> Diagnostic
 			start: pos,
 			end: pos + token.len()
 		},
-		message: format!("expected `,` before `{}`", token),
+		message: text!(
+			catalog::EXPECTED_COMMA_BEFORE,
+			comma = Value::code(","),
+			token = Value::code(token.to_string())
+		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: "insert `,`".into(),
+			description: text!(
+				catalog::FIX_INSERT_TOKEN,
+				token = Value::code(",")
+			),
 			edits: vec![insertion(after, comma)]
 		}]
 	}
@@ -3862,10 +4105,20 @@ fn make_trailing_comma(comma: usize, close: usize, item: &str) -> Diagnostic
 			start: comma,
 			end: comma + 1
 		},
-		message: format!("expected another {} after `,`", item),
+		message: if item == "argument"
+		{
+			text!(catalog::EXPECTED_ANOTHER_ARGUMENT, comma = Value::code(","))
+		}
+		else
+		{
+			text!(catalog::EXPECTED_ANOTHER_VALUE, comma = Value::code(","))
+		},
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: "remove `,`".into(),
+			description: text!(
+				catalog::FIX_REMOVE_TOKEN,
+				token = Value::code(",")
+			),
 			edits: vec![replacement(comma, close, "")]
 		}]
 	}
@@ -3891,34 +4144,21 @@ fn make_ungrouped_call(source: &str, pos: usize, operand: Operand)
 	let name = &name[..name
 		.find(|c: char| c == '(' || is_token_space(c))
 		.unwrap_or(name.len())];
-	// The article and the verb of a reroll or explode clause.
-	let clause = |kind: PredicatedKind| match kind
+	use PredicatedKind::{Explode, Reroll};
+	let what: &'static Message = match operand
 	{
-		PredicatedKind::Reroll => "a reroll",
-		PredicatedKind::Explode => "an explode"
-	};
-	let what = match operand
-	{
-		Operand::DiceCount => Cow::Borrowed("a dice count"),
-		Operand::Faces => Cow::Borrowed("the faces of dice"),
-		Operand::DropCount => Cow::Borrowed("the count of a drop clause"),
-		Operand::KeepCount => Cow::Borrowed("the count of a keep clause"),
-		Operand::Threshold(kind) =>
-		{
-			format!("{} threshold", clause(kind)).into()
-		},
-		Operand::RangeStart(kind) =>
-		{
-			format!("the start of {} range", clause(kind)).into()
-		},
-		Operand::RangeEnd(kind) =>
-		{
-			format!("the end of {} range", clause(kind)).into()
-		},
-		Operand::Limit(kind) =>
-		{
-			format!("the count of {} limit", clause(kind)).into()
-		},
+		Operand::DiceCount => &catalog::PHRASE_DICE_COUNT,
+		Operand::Faces => &catalog::PHRASE_FACES_OF_DICE,
+		Operand::DropCount => &catalog::PHRASE_DROP_COUNT,
+		Operand::KeepCount => &catalog::PHRASE_KEEP_COUNT,
+		Operand::Threshold(Reroll) => &catalog::PHRASE_REROLL_THRESHOLD,
+		Operand::Threshold(Explode) => &catalog::PHRASE_EXPLODE_THRESHOLD,
+		Operand::RangeStart(Reroll) => &catalog::PHRASE_REROLL_RANGE_START,
+		Operand::RangeStart(Explode) => &catalog::PHRASE_EXPLODE_RANGE_START,
+		Operand::RangeEnd(Reroll) => &catalog::PHRASE_REROLL_RANGE_END,
+		Operand::RangeEnd(Explode) => &catalog::PHRASE_EXPLODE_RANGE_END,
+		Operand::Limit(Reroll) => &catalog::PHRASE_REROLL_LIMIT_COUNT,
+		Operand::Limit(Explode) => &catalog::PHRASE_EXPLODE_LIMIT_COUNT
 	};
 	Diagnostic {
 		kind: DiagnosticKind::UngroupedCall,
@@ -3926,10 +4166,14 @@ fn make_ungrouped_call(source: &str, pos: usize, operand: Operand)
 			start: pos,
 			end: pos + name.len()
 		},
-		message: format!("a call of `{name}` must be grouped as {what}"),
+		message: text!(
+			catalog::UNGROUPED_CALL,
+			name = Value::code(name.to_string()),
+			what = Value::phrase(Text::fixed(what))
+		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: "enclose the call in parentheses".into(),
+			description: text!(catalog::FIX_GROUP_CALL),
 			edits: vec![insertion(pos, "(")]
 		}]
 	}
@@ -3956,10 +4200,16 @@ fn make_unopened_delimiter(closer: char, pos: usize) -> Diagnostic
 			start: pos,
 			end: pos + closer.len_utf8()
 		},
-		message: format!("unexpected `{}` with no matching opener", closer),
+		message: text!(
+			catalog::UNOPENED_CLOSER,
+			closer = Value::code(closer.to_string())
+		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: format!("remove the unopened `{}`", closer),
+			description: text!(
+				catalog::FIX_REMOVE_UNOPENED,
+				closer = Value::code(closer.to_string())
+			),
 			edits: vec![replacement(pos, pos + closer.len_utf8(), "")]
 		}]
 	}
@@ -3998,9 +4248,7 @@ fn make_reserved_name(source: &str, opener: usize) -> Option<Diagnostic>
 			start: opener,
 			end: opener + 1 + end
 		},
-		message: "a name may not begin with `#`; braced text that begins with \
-			`#` is reserved"
-			.into(),
+		message: text!(catalog::RESERVED_NAME, hash = Value::code("#")),
 		related: vec![],
 		suggestions: vec![]
 	})
@@ -4023,14 +4271,16 @@ fn make_stray_whitespace(source: &str, start: usize, end: usize) -> Diagnostic
 	Diagnostic {
 		kind: DiagnosticKind::UnexpectedToken,
 		span: SourceSpan { start, end },
-		message: format!(
-			"unexpected `{}`; only spaces, tabs, and line breaks may separate \
-			 tokens",
-			token
+		message: text!(
+			catalog::STRAY_WHITESPACE,
+			token = Value::code(token.to_string())
 		),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: format!("replace `{}` with a space", token),
+			description: text!(
+				catalog::FIX_REPLACE_WITH_SPACE,
+				token = Value::code(token.to_string())
+			),
 			edits: vec![replacement(start, end, " ")]
 		}]
 	}
@@ -4051,16 +4301,19 @@ fn make_empty_expression(start: usize, end: usize) -> Diagnostic
 	Diagnostic {
 		kind: DiagnosticKind::EmptyExpression,
 		span: SourceSpan { start: 0, end: 0 },
-		message: "expected expression".into(),
+		message: text!(catalog::EXPECTED_EXPRESSION),
 		related: vec![],
 		suggestions: vec![Suggestion {
-			description: "insert expression".into(),
+			description: text!(
+				catalog::FIX_INSERT,
+				what = Value::phrase(text!(catalog::PHRASE_EXPRESSION))
+			),
 			edits: vec![Edit {
 				span: SourceSpan { start, end },
 				replacement: "0".into(),
 				placeholders: vec![Placeholder {
 					span: SourceSpan { start: 0, end: 1 },
-					description: "expression",
+					description: text!(catalog::PHRASE_EXPRESSION),
 					valid_kinds: OPERAND_KINDS
 				}]
 			}]
@@ -4199,18 +4452,19 @@ fn make_binding_collides_with_parameter<'src>(
 			name: name.to_string()
 		},
 		span: binding,
-		message: format!(
-			"local binding `{}` collides with a formal parameter of the same \
-			 name; bindings, parameters, and environment variables share one \
-			 flat namespace per function",
-			name
+		message: text!(
+			catalog::BINDING_SHADOWS_PARAMETER,
+			name = Value::code(name.to_string())
 		),
 		related: vec![RelatedLabel {
 			span: parameter,
-			message: "declared as a parameter here".into()
+			message: text!(catalog::LABEL_DECLARED_AS_PARAMETER)
 		}],
 		suggestions: vec![Suggestion {
-			description: format!("rename local binding to `{}`", fresh),
+			description: text!(
+				catalog::FIX_RENAME_BINDING,
+				name = Value::code(fresh.clone())
+			),
 			edits: vec![replacement(binding.start, binding.end, &fresh)]
 		}]
 	}
@@ -4254,17 +4508,19 @@ fn make_duplicate_binding<'src>(
 			name: name.to_string()
 		},
 		span: duplicate,
-		message: format!(
-			"local binding `{}` is bound more than once; a function body \
-			 provides a single flat namespace, so rebinding is not permitted",
-			name
+		message: text!(
+			catalog::BINDING_BOUND_TWICE,
+			name = Value::code(name.to_string())
 		),
 		related: vec![RelatedLabel {
 			span: first,
-			message: "first bound here".into()
+			message: text!(catalog::LABEL_FIRST_BOUND)
 		}],
 		suggestions: vec![Suggestion {
-			description: format!("rename duplicate binding to `{}`", fresh),
+			description: text!(
+				catalog::FIX_RENAME_DUPLICATE_BINDING,
+				name = Value::code(fresh.clone())
+			),
 			edits: vec![replacement(duplicate.start, duplicate.end, &fresh)]
 		}]
 	}
@@ -4310,19 +4566,19 @@ fn make_use_before_bind<'src>(
 			name: name.to_string()
 		},
 		span: reference,
-		message: format!(
-			"reference to `{}` precedes its binding; references to a local \
-			 binding must lexically follow the binding site, including \
-			 references inside the bound expression itself (self-reference \
-			 is not permitted)",
-			name
+		message: text!(
+			catalog::REFERENCE_PRECEDES_BINDING,
+			name = Value::code(name.to_string())
 		),
 		related: vec![RelatedLabel {
 			span: binding,
-			message: "bound here".into()
+			message: text!(catalog::LABEL_BOUND)
 		}],
 		suggestions: vec![Suggestion {
-			description: format!("rename local binding to `{}`", fresh),
+			description: text!(
+				catalog::FIX_RENAME_BINDING,
+				name = Value::code(fresh.clone())
+			),
 			edits: vec![replacement(binding.start, binding.end, &fresh)]
 		}]
 	}
@@ -4414,18 +4670,19 @@ fn make_duplicate_parameter<'src>(
 			name: name.to_string()
 		},
 		span: duplicate,
-		message: format!(
-			"parameter `{}` is declared more than once; review references \
-			 to `{}` in the body — one may have meant a different parameter \
-			 or an external variable",
-			name, name
+		message: text!(
+			catalog::PARAMETER_DECLARED_TWICE,
+			name = Value::code(name.to_string())
 		),
 		related: vec![RelatedLabel {
 			span: first,
-			message: "first declared here".into()
+			message: text!(catalog::LABEL_FIRST_DECLARED)
 		}],
 		suggestions: vec![Suggestion {
-			description: format!("rename duplicate parameter to `{}`", fresh),
+			description: text!(
+				catalog::FIX_RENAME_DUPLICATE_PARAMETER,
+				name = Value::code(fresh.clone())
+			),
 			edits: vec![replacement(duplicate.start, duplicate.end, &fresh)]
 		}]
 	}

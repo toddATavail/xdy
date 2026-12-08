@@ -67,6 +67,22 @@ A host that embeds expressions in text of its own must find where each one ends,
 
 The guarantee binds every later version of the grammar. A new production may use only the characters that `is_unbraced_char` admits, outside braces; notation that needs any other character belongs inside braces, as names do. Braced text that begins with `#` is reserved for such notation, which must end at the first `}` too, so a name may not begin with `#`. Three tests enforce the guarantee: `test_unbraced_char` checks the predicate; `test_unbraced_characters` scans every random program, mutation, token string, and arbitrary string that parses, and checks that the braces that a lexical scan finds are those that the parser reports, and that every character outside them is admitted; and eight stress tests, which `just stress` runs, try every rejected code point wherever the grammar reads an operator, a keyword, a delimiter, or a separator, or begins an operand, and find that none parses.
 
+### Messages and localization
+
+Every sentence that the crate may show a person is a `text::Text`: a `text::Message` of the catalog, `text::catalog`, and the arguments that its template interpolates. Errors and diagnostics never format a string of their own. An error type implements `text::Localizable`, whose `text()` builds its text, and its `Display` renders that text; the doctor builds each message, label, and suggested fix with the crate-internal `text!` macro, as `text!(catalog::EXPECTED_CLOSER, closer = Value::code(")"), opener = Value::code("("))`. So the catalog is the one place where the crate's English is written, and the one list that a host translates.
+
+The catalog declares every message through one `catalog!` invocation, which emits a documented constant and its entry of `CATALOG` together, so no message can be declared without being enumerated. Its rules:
+
+* **An id is public API.** Each is `xdy-` and kebab-case, says what the message means, and never changes once released; a message whose meaning or arguments change takes a new id. The English of a template may be reworded freely, so long as it means the same.
+* **A template holds prose, never source text.** Every token, name, delimiter, operator, and keyword that a message shows is a `«name: Code»` argument, so a translator never sees source text as prose to translate, and no template holds a brace, which many localization formats reserve.
+* **Whole sentences, not fragments.** A message whose wording varies with a choice among a few alternatives, such as a parameter, a binding, or a variable, is one template per alternative, so each translates as a sentence. Only a choice among many, such as the construct that a fix supplies, is a `«name: Phrase»` argument, whose phrases are entries of their own.
+* **Counts are numbers.** A count is a `«name: Number»` argument, so that a translation may choose plural forms by it.
+
+`Text::new` checks, in a debug build, that its arguments bind exactly the placeholders of its template, each with a value of its kind, so every test that renders a diagnostic checks its arguments too. `src/tests/text.rs` checks the catalog itself: that its ids are unique and well formed, that every template parses, that every message is used somewhere in the crate, that `fluent_source` writes every message, and that each error type's `Display` is its text.
+
+### Language reference
+
+
 ### Semantic validation
 
 The `Validator` pass sits between parsing and code generation and rejects ASTs that are syntactically well-formed but semantically invalid. `Validator::validate()` is its entry point, and runs every check in a single walk. The `Validator` is an `ASTVisitor`, so a walk that drives it through `accept` performs the same checks.

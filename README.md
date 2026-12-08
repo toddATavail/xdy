@@ -21,6 +21,8 @@
 	* [Probability distributions](#probability-distributions)
 	* [Diagnostics](#diagnostics)
 	* [Classification](#classification)
+	* [Localization](#localization)
+* [Localization](#localization)
 * [Performance](#performance)
 * [Safety](#safety)
 * [Cargo features](#cargo-features)
@@ -49,7 +51,7 @@ Or run `cargo add xdy rand@0.10`. See [Cargo features](#cargo-features) for the 
 
 ## Upgrading from 0.14
 
-`0.15.0` adds keep, reroll, and explode clauses, and the greatest and least of expressions, `highest(…)` and `lowest(…)` (see [Language features](#language-features)). It also adds source classification, which tags the tokens of an expression with their semantic roles, for editors and syntax highlighters (see [Classification](#classification)), and guarantees which characters may occur in an expression outside braces, for hosts that embed expressions in text of their own. A reroll changes the value of a die after the roll, and an explode adds dice to it, which the counts of the lowest and highest dice dropped, by which a rolling record described its drops, cannot express. So a rolling record now holds its dice in the order rolled, each kept or crossed out. Every expression that `0.14` accepts answers the same totals, bounds, and distributions, but code that reads rolling records, or that matches or visits the IR, the AST, or diagnostics exhaustively, must change. I regret the churn, and hope that the steps below make the move painless:
+`0.15.0` adds keep, reroll, and explode clauses, and the greatest and least of expressions, `highest(…)` and `lowest(…)` (see [Language features](#language-features)). It also adds source classification, which tags the tokens of an expression with their semantic roles, for editors and syntax highlighters (see [Classification](#classification)), and guarantees which characters may occur in an expression outside braces, for hosts that embed expressions in text of their own. It makes every message that it may show a person localizable (see [Localization](#localization)), and publishes the reference and the grammar of the language as text. A reroll changes the value of a die after the roll, and an explode adds dice to it, which the counts of the lowest and highest dice dropped, by which a rolling record described its drops, cannot express. So a rolling record now holds its dice in the order rolled, each kept or crossed out. Every expression that `0.14` accepts answers the same totals, bounds, and distributions, but code that reads rolling records, or that matches or visits the IR, the AST, or diagnostics exhaustively, must change. I regret the churn, and hope that the steps below make the move painless:
 
 * `RollingRecord::dice`, a `Vec<Die>` in the order rolled, replaces `results`, `lowest_dropped`, and `highest_dropped`. Each `Die` holds its `value`; its `fate`, which is `Fate::Kept`, `Fate::Dropped` if a drop or keep crossed it out, or `Fate::Rerolled` if a reroll did; and its `origin`, which is `Origin::Rolled` if the roll rolled it, `Origin::Replaces` with the index of the die that it replaces if a reroll rolled it, `Origin::Extends` with the index of the die that it extends if an explode rolled it, or `Origin::Saturates` with the index of the die after which it stands for the endless dice of a saturated chain. `Origin::link` answers the index that any origin but `Rolled` names, and `Die::kept`, `replacing`, `extending`, and `saturating` build each kind of die. Where you read `record.results`, read `record.dice.iter().map(|die| die.value)`, but mind that a reroll appends its replacements, and an explode its extensions, so a record may hold more dice than its roll did.
 * `RollingRecord::dropped` replaces the methods `lowest_dropped` and `highest_dropped`, answering every die that a drop or keep crossed out, in the order rolled. Once keeps and rerolls may come between drops, the dice crossed out at each end no longer stand apart, so the record no longer says which end each came from. The new `rerolled` answers the dice that rerolls crossed out.
@@ -66,6 +68,10 @@ Or run `cargo add xdy rand@0.10`. See [Cargo features](#cargo-features) for the 
 * `diagnostics::DiagnosticKind` gains the kinds that diagnose malformed keep, reroll, and explode clauses, and malformed calls of `highest` and `lowest`, and `DanglingSign`, which diagnoses a `-` that begins faces or a value of a list but that no digits follow, as in `4d-` or `3D[1, -]`.
 * A name may no longer begin with `#`, even after whitespace, so `{#x}` and `{ #x}` no longer parse: braced text that begins with `#` is reserved for notation to come. A name may still contain `#`, so rename `{#bonus}` to, e.g., `{bonus#}`. The doctor diagnoses such text as the new `DiagnosticKind::ReservedName`, without a fix.
 * `Class` gains `rerolls`, which says whether some reroll may reroll or cross out a die, and `explodes`, which says whether some explode may extend or saturate a chain.
+* Every message that the crate may show a person is now a `Text` of the new `text` module, with a stable id, so that a host may render it in any language (see [Localization](#localization)). `Diagnostic::message`, `RelatedLabel::message`, `Suggestion::description`, and `Placeholder::description` are `Text`s rather than strings, and `Placeholder::valid_kinds` is a slice of `Text`s. Each renders the same English as before as its `Display`, so where you read one as a string, call `to_string()`.
+* Every error type, and `DiagnosticKind`, implements `Localizable`, whose text its `Display` renders; the English is unchanged.
+* `NomErrorKind::expectations` answers a vector of `Expectation`s rather than of strings: a literal token, a literal character, or a named construct, such as an integer or a dice expression, each of which renders as before.
+* `AssemblyError::Syntax` carries the `combinator` that rejected the input and the token `near` which it did, in place of a `description` that rendered both.
 
 ## Upgrading from 0.13
 
@@ -577,6 +583,57 @@ assert_eq!(tokens[4].depth, Some(0));
 ```
 
 A host that embeds expressions need not classify one to find where it ends: the [embedding guarantee](#language-features) settles that by lexis alone.
+
+### Localization
+
+Every message that `xDy` may show a person — the text of an error, of a diagnostic, of a related label, and the description of a suggested fix or of a placeholder — is a `Text`: a message of the catalog, `xdy::text::catalog`, and the arguments that its template interpolates. A message has a stable id, such as `xdy-expected-operand-after`, and an English template, such as ``expected operand after `«operator: Code»` ``, whose placeholders name their arguments and say what sort of value each is: source text, which is never translated, a nested phrase, or a number. Every error type, and `DiagnosticKind`, implements `Localizable`, which answers its text, and its `Display` renders that text in English, so a caller that needs only English needs nothing else.
+
+A host that shows `xDy`'s errors in other languages translates each message of the `CATALOG` once, keyed by its id, and renders a text by looking up its message, rendering each nested phrase the same way, and interpolating the arguments by name. It needs no knowledge of what each error means, and `xDy` needs no localization library: the catalog is data, and `xdy::text::fluent_source` writes it as a [Fluent](https://projectfluent.org) resource for a host that keeps its translations in Fluent. The ids and the placeholders of the catalog are public API, held to semantic versioning:
+
+```rust
+use xdy::{
+    diagnostics::diagnose,
+    text::{Text, Value}
+};
+
+let result = diagnose("3D6 +");
+let message = &result.diagnostics[0].message;
+assert_eq!(message.to_string(), "expected operand after `+`");
+assert_eq!(message.message.id, "xdy-expected-operand-after");
+assert_eq!(message.arg("operator"), Some(&Value::code("+")));
+
+/// Render a text with a host's translations, falling back to English.
+fn render(
+    text: &Text,
+    translate: &dyn Fn(&str) -> Option<&'static str>
+) -> String
+{
+    let template =
+        translate(text.message.id).unwrap_or(text.message.template);
+    let mut rendered = template.to_string();
+    for (name, kind) in text.message.placeholders()
+    {
+        let value = match text.arg(name)
+        {
+            Some(Value::Phrase(phrase)) => render(phrase, translate),
+            Some(value) => value.to_string(),
+            None => continue
+        };
+        rendered = rendered.replace(&format!("«{name}: {kind:?}»"), &value);
+    }
+    rendered
+}
+
+let french = |id: &str| match id
+{
+    "xdy-expected-operand-after" =>
+    {
+        Some("opérande attendu après `«operator: Code»`")
+    },
+    _ => None
+};
+assert_eq!(render(message, &french), "opérande attendu après `+`");
+```
 
 ## Performance
 

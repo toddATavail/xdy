@@ -26,8 +26,10 @@ use crate::{
 	Max, Min, Mod, Mul, Neg, Predicate, ProgramCounter, RegisterIndex, Reroll,
 	Return, RollCustomDice, RollRange, RollStandardDice, RollingRecordIndex,
 	SourceSpan, Sub, SumRollingRecord, add, div, exp, max, min, r#mod, mul,
-	neg, parser::ParseError, roll_custom_dice, roll_range, roll_standard_dice,
-	sub
+	neg,
+	parser::ParseError,
+	roll_custom_dice, roll_range, roll_standard_dice, sub,
+	text::{Localizable, Text, Value, catalog, span, text}
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1246,94 +1248,90 @@ pub enum EvaluationError<'error>
 	}
 }
 
+impl Localizable for EvaluationError<'_>
+{
+	fn text(&self) -> Text
+	{
+		match self
+		{
+			EvaluationError::ParseError(e) => e.text(),
+			EvaluationError::DuplicateParameter {
+				name,
+				first,
+				duplicate
+			} => text!(
+				catalog::DUPLICATE_PARAMETER,
+				name = Value::code(name.to_string()),
+				duplicate = span(*duplicate),
+				first = span(*first)
+			),
+			EvaluationError::OptimizationFailed =>
+			{
+				text!(catalog::OPTIMIZATION_FAILED)
+			},
+			EvaluationError::BadArity { expected, given } => text!(
+				catalog::BAD_ARITY,
+				expected = Value::number(*expected),
+				given = Value::number(*given)
+			),
+			EvaluationError::BindingCollidesWithParameter {
+				name,
+				parameter,
+				binding
+			} => text!(
+				catalog::BINDING_COLLIDES_WITH_PARAMETER,
+				name = Value::code(name.to_string()),
+				binding = span(*binding),
+				parameter = span(*parameter)
+			),
+			EvaluationError::DuplicateBinding {
+				name,
+				first,
+				duplicate
+			} => text!(
+				catalog::DUPLICATE_BINDING,
+				name = Value::code(name.to_string()),
+				duplicate = span(*duplicate),
+				first = span(*first)
+			),
+			EvaluationError::UseBeforeBind {
+				name,
+				reference,
+				binding
+			} => text!(
+				catalog::USE_BEFORE_BIND,
+				name = Value::code(name.to_string()),
+				reference = span(*reference),
+				binding = span(*binding)
+			),
+			EvaluationError::UnrecognizedExternal(name) => text!(
+				catalog::UNRECOGNIZED_EXTERNAL,
+				name = Value::code(name.to_string())
+			),
+			EvaluationError::DiceBudgetExhausted {
+				requested,
+				remaining,
+				consumed
+			} => text!(
+				catalog::DICE_BUDGET_EXHAUSTED,
+				requested = Value::number(*requested),
+				remaining = Value::number(*remaining),
+				consumed = Value::number(*consumed)
+			)
+		}
+	}
+}
+
 impl Display for EvaluationError<'_>
 {
 	fn fmt(&self, f: &mut Formatter) -> std::fmt::Result
 	{
 		match self
 		{
-			EvaluationError::ParseError(e) =>
-			{
-				write!(f, "{}", e)
-			},
-			EvaluationError::DuplicateParameter {
-				name,
-				first,
-				duplicate
-			} =>
-			{
-				write!(
-					f,
-					"duplicate parameter '{}' at {} (first declared at {})",
-					name, duplicate, first
-				)
-			},
-			EvaluationError::OptimizationFailed =>
-			{
-				write!(f, "optimization failed")
-			},
-			EvaluationError::BadArity { expected, given } =>
-			{
-				write!(
-					f,
-					"expected {} arguments but received {}",
-					expected, given
-				)
-			},
-			EvaluationError::BindingCollidesWithParameter {
-				name,
-				parameter,
-				binding
-			} =>
-			{
-				write!(
-					f,
-					"local binding '{}' at {} collides with formal \
-					 parameter declared at {}",
-					name, binding, parameter
-				)
-			},
-			EvaluationError::DuplicateBinding {
-				name,
-				first,
-				duplicate
-			} =>
-			{
-				write!(
-					f,
-					"duplicate local binding '{}' at {} (first bound at {})",
-					name, duplicate, first
-				)
-			},
-			EvaluationError::UseBeforeBind {
-				name,
-				reference,
-				binding
-			} =>
-			{
-				write!(
-					f,
-					"reference to '{}' at {} precedes its binding at {}",
-					name, reference, binding
-				)
-			},
-			EvaluationError::UnrecognizedExternal(name) =>
-			{
-				write!(f, "unrecognized external variable: {}", name)
-			},
-			EvaluationError::DiceBudgetExhausted {
-				requested,
-				remaining,
-				consumed
-			} =>
-			{
-				write!(
-					f,
-					"dice budget exhausted: a roll of {} dice exceeds the {} \
-					 remaining after {} rolled",
-					requested, remaining, consumed
-				)
-			}
+			// A parse error renders the line it lies on, and a caret beneath
+			// it, after its text.
+			EvaluationError::ParseError(e) => write!(f, "{}", e),
+			_ => write!(f, "{}", self.text())
 		}
 	}
 }

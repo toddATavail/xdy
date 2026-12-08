@@ -21,7 +21,8 @@ use crate::{
 	Parser, SourceSpan,
 	classify::classify,
 	diagnostics::{self, DiagnoseResult, DiagnosticKind, Edit},
-	support::{on_small_stack, read_error_test_cases}
+	support::{on_small_stack, read_error_test_cases},
+	text::Text
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -102,7 +103,7 @@ pub(super) struct Replayed
 
 	/// The placeholders of the suggestion's own edits, as spans of the
 	/// corrected source, with their descriptions and valid kinds.
-	pub placeholders: Vec<(SourceSpan, &'static str, &'static [&'static str])>
+	pub placeholders: Vec<(SourceSpan, String, Vec<String>)>
 }
 
 /// Replay every suggestion of a [diagnosis](DiagnoseResult).
@@ -213,8 +214,8 @@ fn compose(source: &str, fixes: &[&Edit], own: &[Edit]) -> Replayed
 						start: base + p.span.start,
 						end: base + p.span.end
 					},
-					p.description,
-					p.valid_kinds
+					p.description.to_string(),
+					p.valid_kinds.iter().map(Text::to_string).collect()
 				)
 			}));
 		}
@@ -297,7 +298,7 @@ fn test_error_diagnostics()
 
 			// Check message.
 			assert_eq!(
-				actual.message,
+				actual.message.to_string(),
 				expected.message,
 				"case {}: {:?} — diagnostic {} message mismatch",
 				index + 1,
@@ -347,7 +348,7 @@ fn test_error_diagnostics()
 					ri + 1
 				);
 				assert_eq!(
-					actual_rel.message,
+					actual_rel.message.to_string(),
 					expected_rel.message,
 					"case {}: {:?} — diagnostic {} related {} message mismatch",
 					index + 1,
@@ -443,7 +444,7 @@ fn test_error_diagnostics()
 						pi + 1
 					);
 					assert_eq!(
-						actual_ph.2.to_vec(),
+						actual_ph.2,
 						expected_ph.valid_kinds,
 						"case {}: {:?} — diagnostic {} suggestion \
 						 {} placeholder {} valid_kinds mismatch",
@@ -607,7 +608,7 @@ fn test_diagnose_duplicate_parameter_rendered_output()
 	assert_eq!(diag.related.len(), 1);
 	assert_eq!(diag.related[0].span.start, 1);
 	assert_eq!(diag.related[0].span.end, 2);
-	assert_eq!(diag.related[0].message, "first declared here");
+	assert_eq!(diag.related[0].message.to_string(), "first declared here");
 }
 
 /// Test that the doctor reports a duplicate parameter by its canonical name,
@@ -742,7 +743,7 @@ fn test_diagnose_unexpected_token_stops_at_whitespace()
 	assert!(matches!(diag.kind, DiagnosticKind::UnexpectedToken));
 	// Span ends at byte offset 1, where the tab begins — not at source.len().
 	assert_eq!((diag.span.start, diag.span.end), (0, 1));
-	assert_eq!(diag.message, "unexpected `@`");
+	assert_eq!(diag.message.to_string(), "unexpected `@`");
 	assert!(diag.suggestions.is_empty());
 }
 
@@ -807,12 +808,12 @@ fn test_diagnose_stray_whitespace()
 	let result = diagnostics::diagnose("\u{a0}1");
 	let diag = &result.diagnostics[0];
 	assert_eq!(
-		diag.message,
+		diag.message.to_string(),
 		"unexpected `U+00A0`; only spaces, tabs, and line breaks may separate \
 		 tokens"
 	);
 	assert_eq!(
-		diag.suggestions[0].description,
+		diag.suggestions[0].description.to_string(),
 		"replace `U+00A0` with a space"
 	);
 }
@@ -901,7 +902,7 @@ fn test_diagnose_bare_name_before_stray_whitespace()
 		let diag = &result.diagnostics[0];
 		assert!(matches!(diag.kind, DiagnosticKind::BareIdentifier));
 		assert_eq!(
-			diag.message,
+			diag.message.to_string(),
 			format!(
 				"bare identifier `hit points` is not valid here; {}s must be \
 				 wrapped in `{{}}`",
@@ -909,7 +910,7 @@ fn test_diagnose_bare_name_before_stray_whitespace()
 			)
 		);
 		assert_eq!(
-			diag.suggestions[0].description,
+			diag.suggestions[0].description.to_string(),
 			format!("use `hit points` as a {} name", what)
 		);
 		assert!(matches!(
@@ -2154,17 +2155,17 @@ fn text_size(result: &DiagnoseResult) -> usize
 		.diagnostics
 		.iter()
 		.map(|diagnostic| {
-			diagnostic.message.len()
+			diagnostic.message.to_string().len()
 				+ diagnostic
 					.related
 					.iter()
-					.map(|label| label.message.len())
+					.map(|label| label.message.to_string().len())
 					.sum::<usize>()
 				+ diagnostic
 					.suggestions
 					.iter()
 					.map(|suggestion| {
-						suggestion.description.len()
+						suggestion.description.to_string().len()
 							+ suggestion
 								.edits
 								.iter()

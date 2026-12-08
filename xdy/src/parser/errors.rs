@@ -4,14 +4,16 @@
 //! utilities that facilitate the creation of user-friendly error messages.
 
 use std::{
-	borrow::Cow,
 	error::Error,
 	fmt::{self, Display, Formatter}
 };
 
 use nom::error::{ErrorKind, ParseError as _};
 
-use crate::parser::token;
+use crate::{
+	parser::token,
+	text::{Localizable, Text, Value, catalog, text}
+};
 
 use super::Span;
 
@@ -97,17 +99,16 @@ impl NomErrorKind<'_>
 	/// Compute the parse expectations for the receiver.
 	///
 	/// # Returns
-	/// The requested parse expectations.
-	pub fn expectations(&self) -> Vec<Cow<'_, str>>
+	/// The requested parse expectations, in no particular order, perhaps with
+	/// repetitions.
+	pub fn expectations(&self) -> Vec<Expectation>
 	{
 		let mut expectations = Vec::new();
 		match self
 		{
 			NomErrorKind::Context(c) =>
 			{
-				expected_for_classifier(c).iter().for_each(|c| {
-					expectations.push(Cow::Borrowed(*c));
-				});
+				expectations.extend_from_slice(expected_for_classifier(c));
 			},
 			NomErrorKind::Synthetic(merged) =>
 			{
@@ -129,16 +130,11 @@ impl NomErrorKind<'_>
 			},
 			NomErrorKind::Char(c) =>
 			{
-				// We can't push the reference to the string directly to
-				// `expectations` here because of sharing rules.
-				expectations.push(Cow::Owned(format!("`{}`", c)));
+				expectations.push(Expectation::Char(*c));
 			},
 			NomErrorKind::Nom(e) => match e
 			{
-				ErrorKind::Eof =>
-				{
-					expectations.push(Cow::Borrowed("end of input"));
-				},
+				ErrorKind::Eof => expectations.push(Expectation::EndOfInput),
 				_ =>
 				{
 					// Ignore other `nom` errors, as we handle most others
@@ -147,6 +143,92 @@ impl NomErrorKind<'_>
 			}
 		}
 		expectations
+	}
+}
+
+/// What the parser expected at the position where it failed.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Expectation
+{
+	/// A literal token, such as `(`, `highest(`, or `times`.
+	Token(&'static str),
+
+	/// A literal character, such as `)`.
+	Char(char),
+
+	/// An integer, as a constant, a dice count, or a face count.
+	Integer,
+
+	/// A digit, after the sign of an integer.
+	Digit,
+
+	/// A dice expression, such as `3D6`.
+	DiceExpression,
+
+	/// The definition of a formal parameter, such as `{x}:`.
+	ParameterDefinition,
+
+	/// A local binding, such as `{x}@(3D6)`.
+	Binding,
+
+	/// The name between braces.
+	Identifier,
+
+	/// The end of the input.
+	EndOfInput
+}
+
+impl Expectation
+{
+	/// Answer whether the receiver is the literal token `token`.
+	///
+	/// # Parameters
+	/// - `token`: The token.
+	///
+	/// # Returns
+	/// `true` if the receiver is a [`Token`](Self::Token) or a
+	/// [`Char`](Self::Char) that spells `token`.
+	pub fn is_token(&self, token: &str) -> bool
+	{
+		match self
+		{
+			Self::Token(t) => *t == token,
+			Self::Char(c) => token.chars().eq(std::iter::once(*c)),
+			_ => false
+		}
+	}
+}
+
+impl Localizable for Expectation
+{
+	fn text(&self) -> Text
+	{
+		match self
+		{
+			Self::Token(token) =>
+			{
+				text!(catalog::QUOTED_CODE, code = Value::code(*token))
+			},
+			Self::Char(c) =>
+			{
+				text!(catalog::QUOTED_CODE, code = Value::code(c.to_string()))
+			},
+			Self::Integer => text!(catalog::INTEGER),
+			Self::Digit => text!(catalog::DIGIT),
+			Self::DiceExpression => text!(catalog::DICE_EXPRESSION),
+			Self::ParameterDefinition => text!(catalog::PARAMETER_DEFINITION),
+			Self::Binding => text!(catalog::BINDING),
+			Self::Identifier => text!(catalog::IDENTIFIER),
+			Self::EndOfInput => text!(catalog::END_OF_INPUT)
+		}
+	}
+}
+
+impl Display for Expectation
+{
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result
+	{
+		write!(f, "{}", self.text())
 	}
 }
 
@@ -226,21 +308,13 @@ impl<'src, E> nom::error::FromExternalError<Span<'src>, E> for ParseError<'src>
 	}
 }
 
-impl Display for ParseError<'_>
+impl Localizable for ParseError<'_>
 {
-	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result
+	fn text(&self) -> Text
 	{
 		assert!(!self.errors.is_empty());
 
 		let rightmost = self.errors[0].0;
-		let column = rightmost.get_column();
-		write!(
-			f,
-			"Parse error @ {}:{} (byte {}): ",
-			rightmost.location_line(),
-			column,
-			rightmost.location_offset()
-		)?;
 		let expectations = self
 			.errors
 			.iter()
@@ -249,21 +323,44 @@ impl Display for ParseError<'_>
 			})
 			.flat_map(|(_, kind)| kind.expectations())
 			.collect::<Vec<_>>();
-		let found = token(rightmost)
-			.map_or(Cow::Borrowed("end of input"), |t| {
-				Cow::Owned(format!("`{}`", t.fragment()))
+		let found =
+			token(rightmost).map_or(text!(catalog::END_OF_INPUT), |t| {
+				text!(
+					catalog::QUOTED_CODE,
+					code = Value::code(t.fragment().to_string())
+				)
 			});
 		// Every error should carry an expectation at its rightmost position,
 		// but rendering must never panic, so an error that carries none merely
 		// reports what it found.
-		match expected(&expectations)
+		let detail = match expected(&expectations)
 		{
-			Some(expected) =>
-			{
-				writeln!(f, "expected {}, but found {}", expected, found)?
-			},
-			None => writeln!(f, "unexpected {}", found)?
-		}
+			Some(expected) => text!(
+				catalog::EXPECTED_BUT_FOUND,
+				expected = Value::phrase(expected),
+				found = Value::phrase(found)
+			),
+			None => text!(catalog::UNEXPECTED, found = Value::phrase(found))
+		};
+		text!(
+			catalog::PARSE_ERROR,
+			line = Value::number(rightmost.location_line()),
+			column = Value::number(rightmost.get_column()),
+			offset = Value::number(rightmost.location_offset()),
+			detail = Value::phrase(detail)
+		)
+	}
+}
+
+impl Display for ParseError<'_>
+{
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result
+	{
+		assert!(!self.errors.is_empty());
+
+		writeln!(f, "{}", self.text())?;
+		let rightmost = self.errors[0].0;
+		let column = rightmost.get_column();
 		// Output the full line containing the error.
 		let line = String::from_utf8_lossy(rightmost.get_line_beginning());
 		writeln!(f, "  {}", line)?;
@@ -277,68 +374,75 @@ impl Display for ParseError<'_>
 ////////////////////////////////////////////////////////////////////////////////
 
 /// Answer the aggregated lexical expectations for the given parse position
-/// classifiers.
+/// classifiers, in the order of their English renderings, without repetition,
+/// as one phrase of alternatives: `integer`, ``integer or `(` ``, or
+/// ``integer, `(`, or `{` ``.
 ///
 /// # Parameters
-/// - `classifiers`: The parse position classifiers.
+/// - `expectations`: The expectations.
 ///
 /// # Returns
-/// A string suitable for presentation to the user, or `None` if the classifiers
-/// are empty.
-fn expected<T>(classifiers: &[T]) -> Option<Cow<'_, str>>
-where
-	T: AsRef<str> + Ord
+/// A phrase suitable for presentation to the user, or `None` if there are no
+/// expectations.
+fn expected(expectations: &[Expectation]) -> Option<Text>
 {
-	if classifiers.is_empty()
-	{
-		None
-	}
-	else if classifiers.len() == 1
-	{
-		// There's only one classifier, so we can avoid a lot of work.
-		Some(Cow::Borrowed(classifiers[0].as_ref()))
-	}
+	let mut texts = expectations
+		.iter()
+		.map(|expectation| {
+			let text = expectation.text();
+			(text.to_string(), text)
+		})
+		.collect::<Vec<_>>();
+	texts.sort_by(|(a, _), (b, _)| a.cmp(b));
+	texts.dedup_by(|(a, _), (b, _)| a == b);
+	let mut texts = texts.into_iter().map(|(_, text)| text);
+	let first = texts.next()?;
+	let Some(second) = texts.next()
 	else
 	{
-		let mut expectations = classifiers.iter().collect::<Vec<_>>();
-		expectations.sort();
-		expectations.dedup();
-		Some(match expectations.len()
-		{
-			3.. =>
-			{
-				let mut s = String::new();
-				for expectation in &expectations[..expectations.len() - 1]
-				{
-					s.push_str(expectation.as_ref());
-					s.push_str(", ");
-				}
-				s.push_str("or ");
-				let last = expectations.last().unwrap().as_ref();
-				s.push_str(last);
-				Cow::Owned(s)
-			},
-			2 => Cow::Owned(format!(
-				"{} or {}",
-				expectations[0].as_ref(),
-				expectations[1].as_ref()
-			)),
-			1 => Cow::Borrowed(expectations[0].as_ref()),
-			_ => unreachable!()
-		})
-	}
+		return Some(first)
+	};
+	let rest = texts.collect::<Vec<_>>();
+	let Some((last, middle)) = rest.split_last()
+	else
+	{
+		return Some(text!(
+			catalog::ALTERNATIVES_TWO,
+			first = Value::phrase(first),
+			second = Value::phrase(second)
+		))
+	};
+	let init = middle.iter().cloned().fold(
+		text!(
+			catalog::ALTERNATIVES_JOIN,
+			init = Value::phrase(first),
+			next = Value::phrase(second)
+		),
+		|init, next| {
+			text!(
+				catalog::ALTERNATIVES_JOIN,
+				init = Value::phrase(init),
+				next = Value::phrase(next)
+			)
+		}
+	);
+	Some(text!(
+		catalog::ALTERNATIVES_MANY,
+		init = Value::phrase(init),
+		last = Value::phrase(last.clone())
+	))
 }
 
 /// The lexical expectations wherever an expression may begin.
-const EXPRESSION_EXPECTATIONS: &[&str] = &[
-	"`{`",
-	"`[`",
-	"`(`",
-	"`-`",
-	"`highest(`",
-	"`lowest(`",
-	"dice expression",
-	"integer"
+const EXPRESSION_EXPECTATIONS: &[Expectation] = &[
+	Expectation::Token("{"),
+	Expectation::Token("["),
+	Expectation::Token("("),
+	Expectation::Token("-"),
+	Expectation::Token("highest("),
+	Expectation::Token("lowest("),
+	Expectation::DiceExpression,
+	Expectation::Integer
 ];
 
 /// Answer the lexical expectations for a given parse position classifier.
@@ -347,76 +451,125 @@ const EXPRESSION_EXPECTATIONS: &[&str] = &[
 /// - `classifier`: The parse position classifier.
 ///
 /// # Returns
-/// A slice of static strings representing the expected lexical tokens at any
-/// parse position labeled by the given classifier.
-fn expected_for_classifier(classifier: &str) -> &'static [&'static str]
+/// The expectations at any parse position labeled by the given classifier.
+fn expected_for_classifier(classifier: &str) -> &'static [Expectation]
 {
 	match classifier
 	{
 		FUNCTION_CONTEXT => &[
-			"parameter definition",
-			"`{`",
-			"`[`",
-			"`(`",
-			"`-`",
-			"`highest(`",
-			"`lowest(`",
-			"dice expression",
-			"integer"
+			Expectation::ParameterDefinition,
+			Expectation::Token("{"),
+			Expectation::Token("["),
+			Expectation::Token("("),
+			Expectation::Token("-"),
+			Expectation::Token("highest("),
+			Expectation::Token("lowest("),
+			Expectation::DiceExpression,
+			Expectation::Integer
 		],
-		PARAMETER_CONTEXT => &["parameter definition"],
-		NEXT_PARAMETER_CONTEXT => &["`,`"],
+		PARAMETER_CONTEXT => &[Expectation::ParameterDefinition],
+		NEXT_PARAMETER_CONTEXT => &[Expectation::Token(",")],
 		FUNCTION_BODY_CONTEXT => EXPRESSION_EXPECTATIONS,
 		EXPRESSION_CONTEXT => EXPRESSION_EXPECTATIONS,
-		RANGE_CONTEXT => &["`[`"],
+		RANGE_CONTEXT => &[Expectation::Token("[")],
 		RANGE_START_CONTEXT => EXPRESSION_EXPECTATIONS,
 		RANGE_END_CONTEXT => EXPRESSION_EXPECTATIONS,
-		DICE_CONTEXT => &["`{`", "`(`", "integer"],
-		STANDARD_DICE_CONTEXT => &["`{`", "`(`", "integer"],
-		CUSTOM_DICE_CONTEXT => &["`{`", "`(`", "integer"],
-		DICE_COUNT_CONTEXT => &["`{`", "`(`", "integer"],
-		STANDARD_FACES_CONTEXT => &["`{`", "`(`", "integer"],
-		CUSTOM_FACES_CONTEXT => &["`[`"],
-		DROP_EXPRESSION_CONTEXT => &["`{`", "`(`", "integer"],
-		KEEP_EXPRESSION_CONTEXT => &["`{`", "`(`", "integer"],
-		GROUP_CONTEXT => &["`(`"],
-		VARIABLE_CONTEXT => &["`{`"],
-		BINDING_CONTEXT => &["binding"],
-		BINDING_EXPRESSION_CONTEXT => EXPRESSION_EXPECTATIONS,
-		IDENTIFIER_CONTEXT => &["identifier"],
-		CONSTANT_CONTEXT => &["integer"],
-		DIGITS_CONTEXT => &["digit"],
-		CLOSING_PAREN_CONTEXT => &["`)`"],
-		CLOSING_BRACKET_CONTEXT => &["`]`"],
-		CLOSING_BRACE_CONTEXT => &["`}`"],
-		RIGHT_OPERAND_CONTEXT => EXPRESSION_EXPECTATIONS,
-		DROP_DIRECTION_CONTEXT => &["`lowest`", "`highest`"],
-		KEEP_DIRECTION_CONTEXT => &["`lowest`", "`highest`"],
-		REROLL_PREDICATE_CONTEXT | EXPLODE_PREDICATE_CONTEXT => &[
-			"`=`", "`!=`", "`≠`", "`<`", "`<=`", "`≤`", "`>`", "`>=`", "`≥`",
-			"`in`"
+		DICE_CONTEXT => &[
+			Expectation::Token("{"),
+			Expectation::Token("("),
+			Expectation::Integer
 		],
-		REROLL_THRESHOLD_CONTEXT | EXPLODE_THRESHOLD_CONTEXT =>
+		STANDARD_DICE_CONTEXT => &[
+			Expectation::Token("{"),
+			Expectation::Token("("),
+			Expectation::Integer
+		],
+		CUSTOM_DICE_CONTEXT => &[
+			Expectation::Token("{"),
+			Expectation::Token("("),
+			Expectation::Integer
+		],
+		DICE_COUNT_CONTEXT => &[
+			Expectation::Token("{"),
+			Expectation::Token("("),
+			Expectation::Integer
+		],
+		STANDARD_FACES_CONTEXT => &[
+			Expectation::Token("{"),
+			Expectation::Token("("),
+			Expectation::Integer
+		],
+		CUSTOM_FACES_CONTEXT => &[Expectation::Token("[")],
+		DROP_EXPRESSION_CONTEXT => &[
+			Expectation::Token("{"),
+			Expectation::Token("("),
+			Expectation::Integer
+		],
+		KEEP_EXPRESSION_CONTEXT => &[
+			Expectation::Token("{"),
+			Expectation::Token("("),
+			Expectation::Integer
+		],
+		GROUP_CONTEXT => &[Expectation::Token("(")],
+		VARIABLE_CONTEXT => &[Expectation::Token("{")],
+		BINDING_CONTEXT => &[Expectation::Binding],
+		BINDING_EXPRESSION_CONTEXT => EXPRESSION_EXPECTATIONS,
+		IDENTIFIER_CONTEXT => &[Expectation::Identifier],
+		CONSTANT_CONTEXT => &[Expectation::Integer],
+		DIGITS_CONTEXT => &[Expectation::Digit],
+		CLOSING_PAREN_CONTEXT => &[Expectation::Token(")")],
+		CLOSING_BRACKET_CONTEXT => &[Expectation::Token("]")],
+		CLOSING_BRACE_CONTEXT => &[Expectation::Token("}")],
+		RIGHT_OPERAND_CONTEXT => EXPRESSION_EXPECTATIONS,
+		DROP_DIRECTION_CONTEXT =>
 		{
-			&["`{`", "`(`", "integer"]
+			&[Expectation::Token("lowest"), Expectation::Token("highest")]
 		},
-		REROLL_RANGE_START_CONTEXT | EXPLODE_RANGE_START_CONTEXT =>
+		KEEP_DIRECTION_CONTEXT =>
 		{
-			&["`[`", "`{`", "`(`", "integer"]
+			&[Expectation::Token("lowest"), Expectation::Token("highest")]
 		},
+		REROLL_PREDICATE_CONTEXT | EXPLODE_PREDICATE_CONTEXT => &[
+			Expectation::Token("="),
+			Expectation::Token("!="),
+			Expectation::Token("≠"),
+			Expectation::Token("<"),
+			Expectation::Token("<="),
+			Expectation::Token("≤"),
+			Expectation::Token(">"),
+			Expectation::Token(">="),
+			Expectation::Token("≥"),
+			Expectation::Token("in")
+		],
+		REROLL_THRESHOLD_CONTEXT | EXPLODE_THRESHOLD_CONTEXT => &[
+			Expectation::Token("{"),
+			Expectation::Token("("),
+			Expectation::Integer
+		],
+		REROLL_RANGE_START_CONTEXT | EXPLODE_RANGE_START_CONTEXT => &[
+			Expectation::Token("["),
+			Expectation::Token("{"),
+			Expectation::Token("("),
+			Expectation::Integer
+		],
 		REROLL_RANGE_OPERATOR_CONTEXT | EXPLODE_RANGE_OPERATOR_CONTEXT =>
 		{
-			&["`..`", "`..=`"]
+			&[Expectation::Token(".."), Expectation::Token("..=")]
 		},
-		REROLL_RANGE_END_CONTEXT | EXPLODE_RANGE_END_CONTEXT =>
+		REROLL_RANGE_END_CONTEXT | EXPLODE_RANGE_END_CONTEXT => &[
+			Expectation::Token("{"),
+			Expectation::Token("("),
+			Expectation::Integer
+		],
+		REROLL_COUNT_CONTEXT | EXPLODE_COUNT_CONTEXT => &[
+			Expectation::Token("{"),
+			Expectation::Token("("),
+			Expectation::Integer
+		],
+		REROLL_TIMES_CONTEXT | EXPLODE_TIMES_CONTEXT =>
 		{
-			&["`{`", "`(`", "integer"]
+			&[Expectation::Token("time"), Expectation::Token("times")]
 		},
-		REROLL_COUNT_CONTEXT | EXPLODE_COUNT_CONTEXT =>
-		{
-			&["`{`", "`(`", "integer"]
-		},
-		REROLL_TIMES_CONTEXT | EXPLODE_TIMES_CONTEXT => &["`time`", "`times`"],
 		ARGUMENT_CONTEXT => EXPRESSION_EXPECTATIONS,
 		unexpected =>
 		{

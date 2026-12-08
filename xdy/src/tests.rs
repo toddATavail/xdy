@@ -26,6 +26,7 @@ mod recovery;
 mod recovery_parity;
 mod sampling;
 mod small_stack;
+mod text;
 mod validator;
 mod visitor;
 mod weight;

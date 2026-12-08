@@ -60,13 +60,14 @@
 //! tags the tokens of an expression with their semantic roles, for editors and
 //! syntax highlighters (see [Classification](#classification)), and guarantees
 //! which characters may occur in an expression outside braces, for hosts that
-//! embed expressions in text of their own. A reroll changes the value of a die
-//! after the roll, and an explode adds dice to it, which the counts of the
-//! lowest and highest dice dropped, by which a rolling record described its
-//! drops, cannot express. So a [`RollingRecord`] now holds its dice in the
-//! order rolled, each kept or crossed out. Every expression that `0.14`
-//! accepts answers the same totals, bounds, and distributions, but code that
-//! reads rolling records, or that matches or visits the IR, the AST, or
+//! embed expressions in text of their own. It makes every message that it may
+//! show a person localizable (see [Localization](#localization)). A reroll changes the
+//! value of a die after the roll, and an explode adds dice to it, which the
+//! counts of the lowest and highest dice dropped, by which a rolling record
+//! described its drops, cannot express. So a [`RollingRecord`] now holds its
+//! dice in the order rolled, each kept or crossed out. Every expression that
+//! `0.14` accepts answers the same totals, bounds, and distributions, but code
+//! that reads rolling records, or that matches or visits the IR, the AST, or
 //! diagnostics exhaustively, must change. I regret the churn, and hope that the
 //! steps below make the move painless:
 //!
@@ -191,6 +192,27 @@
 //! * [`Class`] gains [`rerolls`](Class::rerolls), which says whether some
 //!   reroll may reroll or cross out a die, and [`explodes`](Class::explodes),
 //!   which says whether some explode may extend or saturate a chain.
+//! * Every message that the crate may show a person is now a
+//!   [`Text`](text::Text) of the new [`text`] module, with a stable id, so that
+//!   a host may render it in any language (see [Localization](#localization)).
+//!   [`Diagnostic::message`](diagnostics::Diagnostic::message),
+//!   [`RelatedLabel::message`](diagnostics::RelatedLabel::message),
+//!   [`Suggestion::description`](diagnostics::Suggestion::description), and
+//!   [`Placeholder::description`](diagnostics::Placeholder::description) are
+//!   `Text`s rather than strings, and
+//!   [`Placeholder::valid_kinds`](diagnostics::Placeholder::valid_kinds) is a
+//!   slice of `Text`s. Each renders the same English as before as its
+//!   `Display`, so where you read one as a string, call `to_string()`.
+//! * Every error type, and [`diagnostics::DiagnosticKind`], implements
+//!   [`Localizable`](text::Localizable), whose text its `Display` renders; the
+//!   English is unchanged.
+//! * [`NomErrorKind::expectations`](parser::NomErrorKind::expectations) answers
+//!   a vector of [`Expectation`](parser::Expectation)s rather than of strings:
+//!   a literal token, a literal character, or a named construct, such as an
+//!   integer or a dice expression, each of which renders as before.
+//! * [`AssemblyError::Syntax`] carries the `combinator` that rejected the input
+//!   and the token `near` which it did, in place of a `description` that
+//!   rendered both.
 //!
 //! ## Upgrading from 0.13
 //!
@@ -1008,6 +1030,78 @@
 //! A host that embeds expressions need not classify one to find where it ends:
 //! the [embedding guarantee](parser#embedding) settles that by lexis alone.
 //!
+//! ## Localization
+//!
+//! Every message that `xDy` may show a person — the text of an error, of a
+//! diagnostic, of a related label, and the description of a suggested fix or of
+//! a placeholder — is a [`Text`](text::Text): a message of the
+//! [catalog](text::catalog) and the arguments that its template interpolates. A
+//! message has a stable [id](text::Message::id), such as
+//! `xdy-expected-operand-after`, and an English
+//! [template](text::Message::template), such as
+//! ``expected operand after `«operator: Code»` ``, whose placeholders name
+//! their arguments and say what sort of value each is: source text, which is
+//! never translated, a nested phrase, or a number. Every error type, and
+//! [`DiagnosticKind`](diagnostics::DiagnosticKind), implements
+//! [`Localizable`](text::Localizable), which answers its text, and its
+//! [`Display`](std::fmt::Display) renders that text in English, so a caller
+//! that needs only English needs nothing else.
+//!
+//! A host that shows `xDy`'s errors in other languages translates each message
+//! of the [`CATALOG`](text::catalog::CATALOG) once, keyed by its id, and
+//! renders a text by looking up its message, rendering each nested phrase the
+//! same way, and interpolating the arguments by name. It needs no knowledge of
+//! what each error means, and `xDy` needs no localization library: the catalog
+//! is data, and [`fluent_source`](text::fluent_source) writes it as a
+//! [Fluent](https://projectfluent.org) resource for a host that keeps its
+//! translations in Fluent. The ids and the placeholders of the catalog are
+//! public API, held to semantic versioning:
+//!
+//! ```rust
+//! use xdy::{
+//!     diagnostics::diagnose,
+//!     text::{Text, Value}
+//! };
+//!
+//! let result = diagnose("3D6 +");
+//! let message = &result.diagnostics[0].message;
+//! assert_eq!(message.to_string(), "expected operand after `+`");
+//! assert_eq!(message.message.id, "xdy-expected-operand-after");
+//! assert_eq!(message.arg("operator"), Some(&Value::code("+")));
+//!
+//! /// Render a text with a host's translations, falling back to English.
+//! fn render(
+//!     text: &Text,
+//!     translate: &dyn Fn(&str) -> Option<&'static str>
+//! ) -> String
+//! {
+//!     let template =
+//!         translate(text.message.id).unwrap_or(text.message.template);
+//!     let mut rendered = template.to_string();
+//!     for (name, kind) in text.message.placeholders()
+//!     {
+//!         let value = match text.arg(name)
+//!         {
+//!             Some(Value::Phrase(phrase)) => render(phrase, translate),
+//!             Some(value) => value.to_string(),
+//!             None => continue
+//!         };
+//!         rendered = rendered.replace(&format!("«{name}: {kind:?}»"), &value);
+//!     }
+//!     rendered
+//! }
+//!
+//! let french = |id: &str| match id
+//! {
+//!     "xdy-expected-operand-after" =>
+//!     {
+//!         Some("opérande attendu après `«operator: Code»`")
+//!     },
+//!     _ => None
+//! };
+//! assert_eq!(render(message, &french), "opérande attendu après `+`");
+//! ```
+//!
 //! ## Performance
 //!
 //! `xDy` is _very fast_. Consider the following dice expression, where `x = 5`,
@@ -1106,6 +1200,7 @@ mod span;
 pub mod support;
 #[cfg(test)]
 mod tests;
+pub mod text;
 mod validator;
 
 pub use assembler::*;

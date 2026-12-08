@@ -151,7 +151,9 @@ use nom_locate::LocatedSpan;
 use crate::{
 	AddressingMode, Function, FunctionError, Immediate, Instruction, Limit,
 	Predicate, RegisterIndex, RollingRecordIndex,
-	parser::{is_canonical_name, is_identifier_char}
+	compiler::rolling_record,
+	parser::{is_canonical_name, is_identifier_char},
+	text::{Localizable, Text, Value, catalog, text}
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -429,14 +431,18 @@ impl Assembler
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum AssemblyError
 {
-	/// The input was syntactically malformed. The `description` is a short,
-	/// human-readable hint derived from the `nom` combinator that rejected the
-	/// input. Callers interested only in "is this a parse failure vs. a
+	/// The input was syntactically malformed. The `combinator` names the
+	/// `nom` combinator that rejected the input, and `near` the token where it
+	/// did. Callers interested only in "is this a parse failure vs. a
 	/// validation failure?" should match this variant.
 	Syntax
 	{
-		/// A short, human-readable hint describing the syntactic failure.
-		description: String,
+		/// The name of the `nom` [error kind](nom::error::ErrorKind) of the
+		/// combinator that rejected the input, e.g., `Tag`.
+		combinator: String,
+
+		/// The token at which the input was rejected.
+		near: String,
 
 		/// The source position at which the parse was rejected.
 		location: AssemblyLocation
@@ -597,42 +603,37 @@ impl AssemblyError
 	fn from_nom(error: NomError<Span>) -> Self
 	{
 		Self::Syntax {
-			description: format!(
-				"nom::{:?} near `{}`",
-				error.code,
-				token(error.input)
-			),
+			combinator: format!("{:?}", error.code),
+			near: token(error.input).to_string(),
 			location: AssemblyLocation::of(error.input)
 		}
 	}
 }
 
-impl Display for AssemblyError
+impl Localizable for AssemblyError
 {
-	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result
+	fn text(&self) -> Text
 	{
-		let location = self.location();
-		write!(
-			f,
-			"assembly error at line {}, column {} (byte {}): ",
-			location.line, location.column, location.offset
-		)?;
-		match self
+		let error = match self
 		{
-			Self::Syntax { description, .. } =>
-			{
-				write!(f, "syntax error ({})", description)
-			},
+			Self::Syntax {
+				combinator, near, ..
+			} => text!(
+				catalog::ASSEMBLY_SYNTAX,
+				combinator = Value::code(format!("nom::{}", combinator)),
+				near = Value::code(near.clone())
+			),
 			Self::NonContiguousParameter {
 				name,
 				index,
 				position,
 				..
-			} => write!(
-				f,
-				"parameter `{}` has index {} but appears in position {}; \
-				 parameters must be contiguous from @0",
-				name, index, position
+			} => text!(
+				catalog::NON_CONTIGUOUS_PARAMETER,
+				name = Value::code(name.clone()),
+				index = Value::number(*index),
+				position = Value::number(*position),
+				first = Value::code("@0")
 			),
 			Self::NonContiguousExternal {
 				name,
@@ -640,54 +641,77 @@ impl Display for AssemblyError
 				expected,
 				arity,
 				..
-			} => write!(
-				f,
-				"external `{}` has index {} but expected @{} (externs must \
-				 be contiguous, starting at @{})",
-				name, index, expected, arity
+			} => text!(
+				catalog::NON_CONTIGUOUS_EXTERNAL,
+				name = Value::code(name.clone()),
+				index = Value::number(*index),
+				expected = Value::code(format!("@{}", expected)),
+				first = Value::code(format!("@{}", arity))
 			),
 			Self::DropSourceMismatch {
 				kind,
 				destination,
 				source,
 				..
-			} => write!(
-				f,
-				"drop {} destination ⚅{} disagrees with its `from` source \
-				 ⚅{}",
-				kind, destination, source
+			} => text!(
+				catalog::SOURCE_MISMATCH,
+				verb = Value::code(format!("drop {}", kind)),
+				destination = rolling_record(*destination),
+				source = rolling_record(*source),
+				from = Value::code("from")
 			),
 			Self::KeepSourceMismatch {
 				kind,
 				destination,
 				source,
 				..
-			} => write!(
-				f,
-				"keep {} destination ⚅{} disagrees with its `from` source \
-				 ⚅{}",
-				kind, destination, source
+			} => text!(
+				catalog::SOURCE_MISMATCH,
+				verb = Value::code(format!("keep {}", kind)),
+				destination = rolling_record(*destination),
+				source = rolling_record(*source),
+				from = Value::code("from")
 			),
 			Self::RerollSourceMismatch {
 				destination,
 				source,
 				..
-			} => write!(
-				f,
-				"reroll destination ⚅{} disagrees with its `from` source ⚅{}",
-				destination, source
+			} => text!(
+				catalog::SOURCE_MISMATCH,
+				verb = Value::code("reroll"),
+				destination = rolling_record(*destination),
+				source = rolling_record(*source),
+				from = Value::code("from")
 			),
 			Self::ExplodeSourceMismatch {
 				destination,
 				source,
 				..
-			} => write!(
-				f,
-				"explode destination ⚅{} disagrees with its `from` source ⚅{}",
-				destination, source
+			} => text!(
+				catalog::SOURCE_MISMATCH,
+				verb = Value::code("explode"),
+				destination = rolling_record(*destination),
+				source = rolling_record(*source),
+				from = Value::code("from")
 			),
-			Self::Invalid { error, .. } => error.describe(f)
-		}
+			Self::Invalid { error, .. } => error.description()
+		};
+		let location = self.location();
+		text!(
+			catalog::ASSEMBLY_ERROR,
+			line = Value::number(location.line),
+			column = Value::number(location.column),
+			offset = Value::number(location.offset),
+			error = Value::phrase(error)
+		)
+	}
+}
+
+impl Display for AssemblyError
+{
+	fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result
+	{
+		write!(f, "{}", self.text())
 	}
 }
 

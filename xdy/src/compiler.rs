@@ -53,7 +53,8 @@ use crate::{
 		AddressingMode, Immediate, Instruction, Limit, Predicate,
 		RegisterIndex, RollingRecordIndex
 	},
-	parser::{ParseError, is_canonical_name}
+	parser::{ParseError, is_canonical_name},
+	text::{Localizable, Text, Value, catalog, span, text}
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -299,69 +300,71 @@ pub enum CompilationError<'src>
 	OptimizationFailed
 }
 
+impl Localizable for CompilationError<'_>
+{
+	fn text(&self) -> Text
+	{
+		match self
+		{
+			CompilationError::ParseError(e) => e.text(),
+			CompilationError::DuplicateParameter {
+				name,
+				first,
+				duplicate
+			} => text!(
+				catalog::DUPLICATE_PARAMETER,
+				name = Value::code(name.to_string()),
+				duplicate = span(*duplicate),
+				first = span(*first)
+			),
+			CompilationError::BindingCollidesWithParameter {
+				name,
+				parameter,
+				binding
+			} => text!(
+				catalog::BINDING_COLLIDES_WITH_PARAMETER,
+				name = Value::code(name.to_string()),
+				binding = span(*binding),
+				parameter = span(*parameter)
+			),
+			CompilationError::DuplicateBinding {
+				name,
+				first,
+				duplicate
+			} => text!(
+				catalog::DUPLICATE_BINDING,
+				name = Value::code(name.to_string()),
+				duplicate = span(*duplicate),
+				first = span(*first)
+			),
+			CompilationError::UseBeforeBind {
+				name,
+				reference,
+				binding
+			} => text!(
+				catalog::USE_BEFORE_BIND,
+				name = Value::code(name.to_string()),
+				reference = span(*reference),
+				binding = span(*binding)
+			),
+			CompilationError::OptimizationFailed =>
+			{
+				text!(catalog::OPTIMIZATION_FAILED)
+			}
+		}
+	}
+}
+
 impl Display for CompilationError<'_>
 {
 	fn fmt(&self, f: &mut Formatter) -> std::fmt::Result
 	{
 		match self
 		{
-			CompilationError::ParseError(e) =>
-			{
-				write!(f, "{}", e)
-			},
-			CompilationError::DuplicateParameter {
-				name,
-				first,
-				duplicate
-			} =>
-			{
-				write!(
-					f,
-					"duplicate parameter '{}' at {} (first declared at {})",
-					name, duplicate, first
-				)
-			},
-			CompilationError::BindingCollidesWithParameter {
-				name,
-				parameter,
-				binding
-			} =>
-			{
-				write!(
-					f,
-					"local binding '{}' at {} collides with formal \
-					 parameter declared at {}",
-					name, binding, parameter
-				)
-			},
-			CompilationError::DuplicateBinding {
-				name,
-				first,
-				duplicate
-			} =>
-			{
-				write!(
-					f,
-					"duplicate local binding '{}' at {} (first bound at {})",
-					name, duplicate, first
-				)
-			},
-			CompilationError::UseBeforeBind {
-				name,
-				reference,
-				binding
-			} =>
-			{
-				write!(
-					f,
-					"reference to '{}' at {} precedes its binding at {}",
-					name, reference, binding
-				)
-			},
-			CompilationError::OptimizationFailed =>
-			{
-				write!(f, "optimization failed")
-			}
+			// A parse error renders the line it lies on, and a caret beneath
+			// it, after its text.
+			CompilationError::ParseError(e) => write!(f, "{}", e),
+			_ => write!(f, "{}", self.text())
 		}
 	}
 }
@@ -1624,92 +1627,143 @@ impl FunctionError
 	/// The [assembler](crate::Assembler) locates the instruction in the source
 	/// instead.
 	///
-	/// # Parameters
-	/// - `f`: The formatter.
-	///
-	/// # Errors
-	/// Any error of the formatter.
-	pub(crate) fn describe(&self, f: &mut Formatter<'_>) -> std::fmt::Result
+	/// # Returns
+	/// The description.
+	pub(crate) fn description(&self) -> Text
 	{
 		match self
 		{
-			Self::NonCanonicalName { name, index } => write!(
-				f,
-				"variable @{} is named `{}`, which is not canonical",
-				index, name
+			Self::NonCanonicalName { name, index } => text!(
+				catalog::NON_CANONICAL_NAME,
+				variable = register(*index),
+				name = Value::code(name.clone())
 			),
-			Self::DuplicateName { name, first, index } => write!(
-				f,
-				"variables @{} and @{} are both named `{}` (names must be \
-				 distinct)",
-				first, index, name
+			Self::DuplicateName { name, first, index } => text!(
+				catalog::DUPLICATE_NAME,
+				first = register(*first),
+				second = register(*index),
+				name = Value::code(name.clone())
 			),
 			Self::InsufficientRegisterCount {
 				register_count,
 				required
-			} => write!(
-				f,
-				"r#{} registers cannot hold the {} parameters and external \
-				 variables",
-				register_count, required
+			} => text!(
+				catalog::INSUFFICIENT_REGISTER_COUNT,
+				registers = register_count_code(*register_count),
+				required = Value::number(*required)
 			),
 			Self::RegisterOutOfBounds {
 				index,
 				register_count,
 				..
-			} => write!(
-				f,
-				"register @{} exceeds declared register count r#{}",
-				index, register_count
+			} => text!(
+				catalog::REGISTER_OUT_OF_BOUNDS,
+				register = register(*index),
+				registers = register_count_code(*register_count)
 			),
 			Self::RollingRecordOutOfBounds {
 				index,
 				rolling_record_count,
 				..
-			} => write!(
-				f,
-				"rolling record ⚅{} exceeds declared rolling record count \
-				 ⚅#{}",
-				index, rolling_record_count
+			} => text!(
+				catalog::ROLLING_RECORD_OUT_OF_BOUNDS,
+				record = rolling_record(*index),
+				records = rolling_record_count_code(*rolling_record_count)
 			),
 			Self::FacelessCustomDice { .. } =>
 			{
-				write!(f, "custom dice must have at least one face")
+				text!(catalog::FACELESS_CUSTOM_DICE)
 			},
 			Self::UnexpectedRollingRecordOperand { .. } =>
 			{
-				write!(f, "rolling record operand is not permitted here")
+				text!(catalog::UNEXPECTED_ROLLING_RECORD_OPERAND)
 			},
-			Self::MissingReturn =>
-			{
-				write!(f, "the function has no return")
-			},
-			Self::EarlyReturn { .. } => write!(
-				f,
-				"return is not the last instruction (a function ends with \
-				 its only return)"
-			),
+			Self::MissingReturn => text!(catalog::MISSING_RETURN),
+			Self::EarlyReturn { .. } => text!(catalog::EARLY_RETURN),
 			Self::RegisterGap {
 				index,
 				register_count,
 				..
-			} => write!(
-				f,
-				"register @{} is declared by r#{} but is never referenced \
-				 (no gaps are permitted in the register file)",
-				index, register_count
+			} => text!(
+				catalog::REGISTER_GAP,
+				register = register(*index),
+				registers = register_count_code(*register_count)
 			),
 			Self::RollingRecordGap {
 				index,
 				rolling_record_count,
 				..
-			} => write!(
-				f,
-				"rolling record ⚅{} is declared by ⚅#{} but is never \
-				 referenced (no gaps are permitted in the rolling record \
-				 file)",
-				index, rolling_record_count
+			} => text!(
+				catalog::ROLLING_RECORD_GAP,
+				record = rolling_record(*index),
+				records = rolling_record_count_code(*rolling_record_count)
 			)
+		}
+	}
+}
+
+/// Answer the code that names a register in the print form of a function:
+/// `@3`.
+///
+/// # Parameters
+/// - `index`: The index of the register.
+///
+/// # Returns
+/// The code, as a value.
+fn register(index: usize) -> Value { Value::code(format!("@{}", index)) }
+
+/// Answer the code that declares a register count in the print form of a
+/// function: `r#3`.
+///
+/// # Parameters
+/// - `count`: The register count.
+///
+/// # Returns
+/// The code, as a value.
+fn register_count_code(count: usize) -> Value
+{
+	Value::code(format!("r#{}", count))
+}
+
+/// Answer the code that names a rolling record in the print form of a
+/// function: `⚅3`.
+///
+/// # Parameters
+/// - `index`: The index of the rolling record.
+///
+/// # Returns
+/// The code, as a value.
+pub(crate) fn rolling_record(index: usize) -> Value
+{
+	Value::code(format!("⚅{}", index))
+}
+
+/// Answer the code that declares a rolling record count in the print form of
+/// a function: `⚅#3`.
+///
+/// # Parameters
+/// - `count`: The rolling record count.
+///
+/// # Returns
+/// The code, as a value.
+fn rolling_record_count_code(count: usize) -> Value
+{
+	Value::code(format!("⚅#{}", count))
+}
+
+impl Localizable for FunctionError
+{
+	fn text(&self) -> Text
+	{
+		let description = self.description();
+		match self.instruction()
+		{
+			Some(instruction) => text!(
+				catalog::AT_INSTRUCTION,
+				instruction = Value::number(instruction),
+				error = Value::phrase(description)
+			),
+			None => description
 		}
 	}
 }
@@ -1718,11 +1772,7 @@ impl Display for FunctionError
 {
 	fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result
 	{
-		if let Some(instruction) = self.instruction()
-		{
-			write!(f, "instruction {}: ", instruction)?;
-		}
-		self.describe(f)
+		write!(f, "{}", self.text())
 	}
 }
 

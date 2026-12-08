@@ -1673,11 +1673,12 @@ fn test_assembly_error_display_and_location()
 	let cases: Vec<(AssemblyError, &str)> = vec![
 		(
 			AssemblyError::Syntax {
-				description: "bad token".to_string(),
+				combinator: "Tag".to_string(),
+				near: "bad".to_string(),
 				location: loc(1)
 			},
-			"assembly error at line 1, column 1 (byte 1): syntax error (bad \
-			 token)"
+			"assembly error at line 1, column 1 (byte 1): syntax error \
+			 (nom::Tag near `bad`)"
 		),
 		(
 			AssemblyError::NonContiguousParameter {
