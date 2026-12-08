@@ -12,7 +12,8 @@ use std::{collections::HashSet, fs, path::Path};
 use pretty_assertions::assert_eq;
 
 use crate::{
-	Assembler, EvaluationError, FunctionError, Parser, compile,
+	Assembler, EvaluationError, FunctionError, GRAMMAR, LANGUAGE, Parser,
+	compile,
 	diagnostics::{DiagnosticKind, diagnose},
 	text::{Kind, Localizable, catalog::CATALOG, fluent_source}
 };
@@ -296,4 +297,29 @@ fn test_diagnostic_text()
 			.collect::<Vec<_>>(),
 		["integer", "{variable}", "(expression)"]
 	);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+//                          Language reference.                               //
+////////////////////////////////////////////////////////////////////////////////
+
+/// Ensure that the project README shows the language reference verbatim,
+/// beneath its heading.
+#[test]
+fn test_readme_shows_language()
+{
+	let readme = include_str!("../../../README.md");
+	assert!(
+		readme.contains(&format!("## Language features\n\n{}", LANGUAGE)),
+		"README.md does not show doc/language.md verbatim"
+	);
+}
+
+/// Ensure that the grammar is the EBNF of the language, beginning with its
+/// start symbol.
+#[test]
+fn test_grammar()
+{
+	assert!(GRAMMAR.starts_with("<function> ::="));
+	assert!(GRAMMAR.contains("<dice> ::="));
 }

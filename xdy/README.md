@@ -82,6 +82,7 @@ The catalog declares every message through one `catalog!` invocation, which emit
 
 ### Language reference
 
+`doc/language.md` is the reference of the language, as plain Markdown, without a heading or a link, so that it reads the same wherever it is shown. The crate docs include it under their `Language features` heading, the project README shows it verbatim under its own, which `test_readme_shows_language` enforces, and `LANGUAGE` exports it, beside `GRAMMAR`, which exports `grammar/xdy.ebnf`. Edit the language reference in `doc/language.md`, then copy it into the project README.
 
 ### Semantic validation
 

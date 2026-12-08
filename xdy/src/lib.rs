@@ -61,7 +61,8 @@
 //! syntax highlighters (see [Classification](#classification)), and guarantees
 //! which characters may occur in an expression outside braces, for hosts that
 //! embed expressions in text of their own. It makes every message that it may
-//! show a person localizable (see [Localization](#localization)). A reroll changes the
+//! show a person localizable (see [Localization](#localization)), and publishes
+//! the reference and the grammar of the language as text. A reroll changes the
 //! value of a die after the roll, and an explode adds dice to it, which the
 //! counts of the lowest and highest dice dropped, by which a rolling record
 //! described its drops, cannot express. So a [`RollingRecord`] now holds its
@@ -213,6 +214,8 @@
 //! * [`AssemblyError::Syntax`] carries the `combinator` that rejected the input
 //!   and the token `near` which it did, in place of a `description` that
 //!   rendered both.
+//! * The new [`LANGUAGE`] and [`GRAMMAR`] hold the reference of the language,
+//!   as Markdown, and its grammar, as EBNF, to show as they stand.
 //!
 //! ## Upgrading from 0.13
 //!
@@ -258,199 +261,7 @@
 //!   literal `constant`; `negative_constant` is gone.
 //!
 //! ## Language features
-//!
-//! `xDy` aims to achieve sufficient expressiveness to cover the gamut of use
-//! cases established by popular RPG systems. The following features are
-//! supported:
-//!
-//! * Constants: `-1`, `0`, `1`, `2`, `3`, …
-//! * Standard dice, `xDy`, where the count `x` and the faces `y` are each a
-//!   constant, a name, a binding, or a group: `1D6`, `2D8`, `3D10`, `4D17`,
-//!   `{x}D{y}`, `(1D4)D6`, …
-//! * Custom dice, e.g., Fudge dice: `1D[-1, 0, 1]`, `2D[-1, 0, 1, 3, 5]`,
-//!   `3D[1, 1, 2, 3, 5, 8]`, …
-//! * Arithmetic
-//!   * Negation: `-1`, `-1D4`, …
-//!   * Addition: `1 + 1`, `1 + 1D4`, `1D6 + 1D8`, …
-//!   * Subtraction: `3 - 2`, `1 - 1D4`, `1D6 - 1D8`, …
-//!   * Multiplication: `2 * 3`, `2 × 3`, `2 * 1D4`, `2D6 * 1D8`, …
-//!   * Division: `6 / 2`, `6 ÷ 2`, `6 / 1D4`, `1D6 / 1D8`, …
-//!   * Modulus: `6 % 2`, `6 % 1D4`, `1D6 % 1D8`, …
-//!   * Exponentiation: `2 ^ 3`, `2 ^ 1D4`, `2D6 ^ 1D8`, …
-//! * Grouping: `(1 + 2) * 3`, `1 + (2 * 3D4)`, `(3 * 2)D5`, `4D(5 - 2)`, …
-//! * Ranges, i.e., a single value chosen uniformly between two bounds,
-//!   inclusive: `[1:6]`, `[3:18]`, `[{x}:2 * {x}]`, …
-//! * Greatest and least of two or more expressions: `highest(1D20, 1D20)`,
-//!   `highest(1D6 - 2, 1)`, `lowest({POW} * 5, 99)`, `lowest(highest(1D4, 1D6),
-//!   1D8)`, …
-//! * Drop lowest: `4D6 drop lowest`, `4D6 drop lowest 1`, `2D8 drop lowest 2`,
-//!   …
-//! * Drop highest: `4D6 drop highest`, `4D6 drop highest 1`, `2D8 drop highest
-//!   2`, …
-//! * Keep lowest: `4D6 keep lowest`, `4D6 keep lowest 3`, `2D20 keep lowest`, …
-//! * Keep highest: `4D6 keep highest 3`, `2D20 keep highest`, `5D10 keep
-//!   highest {k}`, …
-//! * Reroll, once, a given number of times, or without limit: `1D6 reroll = 1`,
-//!   `2D8 reroll ≥ 5`, `2D8 reroll >= 5 1 time`, `2D8 reroll ≤ 2 3 times`,
-//!   `{n}: 3D6 reroll = 1 {n} times`, `1D6 reroll = 1 unlimited times`, `1D6
-//!   reroll < 3 ∞ times`, …
-//! * Explode, once, a given number of times, or without limit: `1D6 explode =
-//!   6`, `2D8 explode ≥ 7`, `2D8 explode >= 7 1 time`, `1D6 explode = 6 2
-//!   times`, `{n}: 3D6 explode = 6 {n} times`, `1D10 explode in 9..=10
-//!   unlimited times`, `1D6 explode = 6 ∞ times`, …
-//! * Reroll and explode predicates:
-//!   * Comparisons with a threshold: `= 1`, `≠ 3` or `!= 3`, `< 3`, `≤ 2` or
-//!     `<= 2`, `> 5`, `≥ 5` or `>= 5`, `< {dc}`, `= (1D6)`, …
-//!   * Lists of integers: `in [1, 2]`, `in [-1]`, `in []`, …
-//!   * Ranges, half-open or inclusive: `in 1..3`, `in 1..=3`, `in -1..=1`, `in
-//!     1..={x}`, `in (1D4)..=6`, …
-//! * Chained drops, keeps, rerolls, and explodes, applied in the order written:
-//!   `4D6 drop lowest drop highest`, `4D6 drop lowest keep lowest 2`, `5D6 keep
-//!   highest 3 drop lowest`, `4D6 drop lowest reroll = 1`, `4D6 reroll = 1 drop
-//!   lowest`, `5D10 explode = 10 keep highest 3`, `5D10 keep highest 3 explode
-//!   = 10`, `1D6 explode = 6 reroll = 1`, …
-//! * Formal parameters: `{x}: 1D6 + {x}`, `{y}: 1D6 + {y}`, `{x}, {y}:
-//!   {x}D{y}`, …
-//! * Environmental variables: `1D6 + {x}`, `1D6 + {y}`, `{x}D{y}`, …
-//! * Subexpression naming: `{x}@(3D6) + {x}`, `{y}: {x}@(3D6) + {x} + {y}`,
-//!   `{x}@(2 + 3)D6`, …
-//! * Dynamic expressions: `3D(2D6)`, `{x}: ({x}D3)D8`, …
-//!
-//! A standard die with zero or fewer faces always rolls `0`, so `3D-6` is `0`.
-//! A drop clause without a count drops a single die, and a count of zero or
-//! less drops nothing. A keep clause without a count keeps a single die, and a
-//! count of zero or less keeps nothing. A keep counts from the dice that
-//! earlier clauses left kept, so `4D6 drop lowest keep lowest 2` keeps the
-//! second and third lowest dice, but `4D6 keep lowest 2 drop lowest` keeps only
-//! the second lowest. A drop or keep count never begins with a minus, so `4D6
-//! drop lowest -1` is `(4D6 drop lowest) - 1`, just as it reads. Integer
-//! division truncates toward zero, and a division or remainder by zero answers
-//! zero.
-//!
-//! A reroll clause rolls again each die still kept that its predicate matches,
-//! once unless it says how many times, so `2D8 reroll ≤ 2 3 times` rolls each
-//! die that shows `1` or `2` again until it shows more or has been rolled again
-//! three times. A count of zero or less rerolls nothing. An unlimited reroll
-//! rolls each matching die again until it no longer matches, so each die falls
-//! as though rolled from the faces that the predicate does not match: `1D6
-//! reroll = 1 unlimited times` rolls `2` through `6`, each equally likely. If
-//! the predicate matches every face of the die, no reroll could ever stop, so
-//! instead each matching die is crossed out, and counts as `0`: `3D6 reroll ≤ 6
-//! unlimited times` is `0`. A threshold, like a range endpoint or a count, may
-//! be a constant, a name, a binding, or a group, and is rolled once, before any
-//! die is rolled again, so `1D6 reroll = (1D6)` rerolls against one target. A
-//! list holds only integers, as the faces of a custom die do. A range `M..N`
-//! holds `M` up to but not including `N`, and `M..=N` holds `N` too, and a
-//! range that is empty or inverted, such as `5..2`, matches nothing. `M..=N`
-//! differs from `[M:N]` by design: `[M:N]` rolls one value of the range, but
-//! `M..=N` names every value of it. Like drops and keeps, rerolls apply in the
-//! order written, each to the dice that the clauses before it left kept, so
-//! `4D6 drop lowest reroll = 1` rerolls the `1`s that survive the drop, but
-//! `4D6 reroll = 1 drop lowest` drops the lowest die after the reroll.
-//!
-//! An explode clause rolls another die for each die still kept that its
-//! predicate matches, and another for each new die that matches in turn, once
-//! unless it says how many times, so `1D6 explode = 6 2 times` rolls a second
-//! die on a `6`, and a third if the second shows `6` too. A count of zero or
-//! less explodes nothing, and an unlimited explode rolls until a new die no
-//! longer matches. A die and every die that explodes from it form a
-//! [_chain_](RollingRecord::chains), which counts as one die, worth the sum of
-//! its dice, toward the total and toward every later drop or keep: `5D10
-//! explode = 10 keep highest 3` keeps the three highest chains, and a drop or
-//! keep that crosses out a chain crosses out every die of it. A later reroll
-//! acts on each die of a chain alone, and its replacement takes the die's place
-//! in the chain, so `1D6 explode = 6 reroll = 1` rerolls the `1` of the chain
-//! `6, 1`, but a later explode extends only the last die of each chain. If the
-//! predicate of an unlimited explode matches every face of the die, no chain
-//! could ever end, so instead each matching chain _saturates_: it rolls nothing
-//! more, and is worth `2147483647`, the greatest value, if the mean face value
-//! is positive, `-2147483648`, the least, if it is negative, or `0` if it is
-//! `0`, so `3D6 explode ≥ 1 ∞ times` is `2147483647`. Later rerolls and
-//! explodes leave a saturated chain alone, but drops and keeps still count it,
-//! worth its saturated value. Thresholds, range endpoints, and counts are
-//! rolled once, before any die explodes, as for a reroll, and explodes apply in
-//! the order written, like every other clause, so `5D10 keep highest 3 explode
-//! = 10` explodes only the three dice that the keep left kept. Other kinds of
-//! explosion are not yet supported: on a total, or on a condition of the whole
-//! pool, such as doubles; downward, subtracting what the new dice show;
-//! penetrating, each new die counting one less; and doubling.
-//!
-//! A call of `highest` or `lowest` takes two or more arguments, each a full
-//! expression, separated by commas, and answers the greatest or least of their
-//! values, so `lowest({POW} * 5, 99)` caps a value at `99`, and `highest(1D6 -
-//! 2, 1)` floors one at `1`. Its arguments are values, not pools of dice:
-//! `highest(4D6)` would answer the sum of `4D6`, not its highest die, which is
-//! `4D6 keep highest`. So a call of one argument is an error, for which the
-//! [diagnostics](#diagnostics-and-validation) suggest `4D6 keep highest`. Every
-//! argument is evaluated, left to right, and nothing short-circuits, so every
-//! die that any argument rolls appears in the records of the evaluation. A call
-//! may stand wherever an expression may begin, but must be grouped as a dice
-//! count, faces, the count of a clause, or an operand of a reroll or explode,
-//! as in `(highest({x}, 1))D6`. Within a drop or keep clause, `lowest` and
-//! `highest` still name its direction, so `4D6 drop lowest(2)` drops the lowest
-//! `2` dice.
-//!
-//! A [rolling record](RollingRecord) keeps every die that it rolls, in the
-//! order rolled, whatever becomes of it. A drop or keep crosses out each die
-//! that it drops, and of equal dice, the first rolled. A reroll crosses out
-//! each die that it rolls again, and appends the die's replacement,
-//! [linked](Origin::Replaces) to the die that it replaces. An explode appends
-//! each die that it rolls, [linked](Origin::Extends) to the die that it
-//! extends, which stays kept, and a chain that saturates appends one
-//! [die](Origin::Saturates), which stands for its endless dice and shows `∞`,
-//! `-∞`, or `0`. So the whole [chain](RollingRecord::chains) of each die can be
-//! traced by its links, wherever its dice lie in the record. A record shows
-//! each crossed-out die with a `~`, but not its links, so `3D4 reroll = 1`
-//! might show `3D4: [2, ~1, 4, 3]`, `2D6 explode = 6` might show `2D6: [6, 6,
-//! 4, 1]`, and `2D6 explode ≥ 1 ∞ times` might show `2D6: [3, 5, ∞, ∞]`. Only
-//! the [dice still kept](RollingRecord::kept) count toward the total, or toward
-//! any later clause. Of chains of equal totals, a drop or keep compares their
-//! dice in ascending order, so that the chain `6, 1` is lower than the chain
-//! `5, 2`, and of identical chains, crosses out the first rolled.
-//!
-//! Environmental variables permit background state to be associated with an
-//! evaluator, while formal parameters permit dynamic state to be passed into
-//! each evaluation. Both features can be used to parameterize dice expressions
-//! and make them more flexible. Environmental variables could easily cover, for
-//! example, the attributes and skills of a character in an RPG, while formal
-//! parameters could cover the situational modifiers applied to a particular
-//! roll.
-//!
-//! Subexpression naming binds the integer result of a parenthesized
-//! subexpression to a name with `{name}@(expr)`, making it available as
-//! `{name}` at any later position. Every name is written in braces, whether it
-//! names a formal parameter, an environmental variable, or a binding. The
-//! braces free a name to contain any visible character but a brace, so
-//! `{weapon: 2/3}`, `{$env|weapon}`, and `{🎲}` are all names. A name may
-//! contain whitespace of any kind, so a long name may be broken over lines, but
-//! a name is never distinguished by its whitespace: whitespace just inside the
-//! braces is not part of it, so `{ x }` is `{x}`, and every run of whitespace
-//! within it collapses to a single space, so `{a  b}`, and `{a` and `b}` on
-//! separate lines, are both `{a b}`. Supply an environmental variable by this
-//! [canonical](parser::canonical_name) name, e.g., `a b`. The bound expression
-//! is evaluated exactly once — even when it contains dice — so `{x}@(3D6)`
-//! rolls its dice a single time and reuses the total wherever `{x}` appears. A
-//! name must be referenced only after it is bound, and binding names share a
-//! single namespace with formal parameters and environmental variables, so a
-//! binding may not reuse any of their names.
-//!
-//! An expression may be embedded in a host's own text, such as a chat message,
-//! and found there without parsing it. Outside braces, an expression uses only
-//! printable ASCII, tabs, line breaks, and `× ÷ ≠ ≤ ≥ ∞`, with `−`, `∈`, and
-//! `⚀` through `⚅` reserved for notation to come. Braces never nest, so a `{`
-//! always closes at the next `}`. A host may therefore delimit expressions with
-//! any other character, as in `«4D6 drop lowest»`, and find the end of one at
-//! the first such character outside braces. This is a permanent guarantee of
-//! the language, which [`parser::is_unbraced_char`] states in code. Braced text
-//! that begins with `#`, as in `{#x}`, is reserved for notation other than
-//! names, which will also end at the first `}`, so a name may contain `#`, as
-//! in `{tag#a}`, but may not begin with one. See the
-//! [parser](parser#embedding) for details.
-//!
-//! Names have been braced everywhere since `0.13.0`. Sources in the earlier
-//! syntax, such as `x, y: {x} + {y}` and `x@(3D6) + {x}`, no longer parse, but
-//! the [diagnostics](#diagnostics-and-validation) migrate them.
-//!
+#![doc = include_str!("../doc/language.md")]
 //! ## Examples
 //!
 //! ### One-shot evaluation
@@ -1213,6 +1024,36 @@ pub use parser::Parser;
 pub use primitives::*;
 pub use span::*;
 pub use validator::*;
+
+/// The reference of the dice expression language, as plain Markdown: every
+/// feature of the language with examples of each, and the rules by which an
+/// expression rolls, drops, keeps, rerolls, explodes, and binds names. It is
+/// the text of the [Language features](crate#language-features) section of
+/// these docs, written to be shown as it stands to people and to tools, such
+/// as an assistant that writes dice expressions, so it carries no links and no
+/// heading of its own; a host that shows it supplies the heading.
+///
+/// # Examples
+/// ```rust
+/// assert!(xdy::LANGUAGE.contains("`4D6 drop lowest`"));
+/// assert!(!xdy::LANGUAGE.starts_with('#'));
+/// ```
+pub const LANGUAGE: &str = include_str!("../doc/language.md");
+
+/// The grammar of the dice expression language, as EBNF, from the start
+/// symbol `<function>` down to the characters of a name. It is the grammar
+/// that the railroad diagrams of these docs are drawn from, written to be shown
+/// as it stands to people and to tools, beside [`LANGUAGE`], which says what
+/// each production means.
+///
+/// # Examples
+/// ```rust
+/// assert!(
+///     xdy::GRAMMAR.starts_with("<function> ::= <parameters>? <expression>")
+/// );
+/// assert!(xdy::GRAMMAR.contains("<D_OPERATOR> ::= \"d\" | \"D\""));
+/// ```
+pub const GRAMMAR: &str = include_str!("../grammar/xdy.ebnf");
 
 ////////////////////////////////////////////////////////////////////////////////
 //                           Convenient evaluation.                           //
